@@ -146,21 +146,13 @@ AIは主に実装・コード作成・デバッグを担当します。
 
 ## Current Phase
 
-**Prototype Development**
+**第3段階：コマンドシステム（次の開発段階）**
 
-### Battle Prototype
+### Battle Prototype Progress
 
-- [ ] Unity project setup
-- [ ] 5×5 grid
-- [ ] Player movement
-- [ ] Enemy
-- [ ] Turn system
-- [ ] Attack prediction
-- [ ] Attack execution
-- [ ] Dodge system
-- [ ] Game Over
-- [ ] Restart
-- [ ] Ability system
+- [x] 第1段階：戦闘フィールド基盤
+- [x] 第2段階：基本ターンシステム
+- [ ] 第3段階：コマンドシステム
 
 ---
 

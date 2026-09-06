@@ -3,7 +3,8 @@ using UnityEngine;
 namespace AD3.Battle
 {
     /// <summary>
-    /// Creates the self-contained initial battle prototype when the sample scene starts.
+    /// サンプルシーンの開始時に、確認用の最小バトルプロトタイプを生成する。
+    /// シーンを直接編集せずに、グリッドと初期ユニットの表示を確認できるようにする。
     /// </summary>
     public static class BattlePrototypeBootstrap
     {
@@ -21,6 +22,9 @@ namespace AD3.Battle
 
             CreateUnit("Player", grid, new GridCoordinate(0, 0), new Color(0.22f, 0.72f, 1f, 1f), true);
             CreateUnit("Enemy", grid, new GridCoordinate(4, 4), new Color(1f, 0.31f, 0.31f, 1f), false);
+
+            // 第2段階のターン進行を、既存のグリッドとユニットに追加する。
+            battleRoot.AddComponent<BattleTurnController>();
         }
 
         private static void CreateUnit(string unitName, BattleGrid grid, GridCoordinate startPosition, Color color, bool isPlayer)

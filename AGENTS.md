@@ -30,11 +30,22 @@ Do not independently change game mechanics, story, world setting, or game design
 - Do not modify Unity project settings unless required.
 - Do not create unnecessary assets or scripts.
 
+
 ## Specification Priority
 
 The current project documentation is the source of truth for game specifications.
 
 If the requested implementation conflicts with the existing documentation, stop and explain the conflict before making changes.
+
+## Code Comments
+
+- C# comments and XML documentation comments (`/// <summary>`, etc.) should generally be written in Japanese.
+- Keep class, method, variable, and property names in English.
+- Comments should explain the purpose and design intent of the code rather than simply translating the implementation.
+- Add comments when they help explain complex logic or important design decisions.
+- Avoid excessive comments for code whose purpose is already obvious.
+- When modifying existing code, translate relevant English comments into Japanese where practical.
+- Do not change functionality or specifications solely for the purpose of translating comments.
 
 ## Git
 
@@ -49,3 +60,4 @@ Before making large changes, explain what will be changed and why.
 Codex is an implementation agent.
 
 Game design decisions must be made by the developer.
+

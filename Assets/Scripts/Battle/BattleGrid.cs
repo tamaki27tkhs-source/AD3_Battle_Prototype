@@ -1,26 +1,42 @@
 using UnityEngine;
 
+// バトル関連のクラスをまとめる名前空間。
 namespace AD3.Battle
 {
     /// <summary>
-    /// Defines the playable battle area and creates a visible tile for each cell.
+    /// 戦闘中にユニットが存在・移動できるグリッドの範囲と見た目を管理する。
+    /// 初期プロトタイプでは5×5のグリッドを生成する。
     /// </summary>
     public sealed class BattleGrid : MonoBehaviour
     {
+        // グリッドの大きさと、セルを視認しやすくするための表示設定。
         [SerializeField] private int columns = 5;
         [SerializeField] private int rows = 5;
         [SerializeField] private float cellSize = 1f;
         [SerializeField] private float cellGap = 0.06f;
+
+        // 隣接するセルを見分けやすくするために交互に使用する色。
         [SerializeField] private Color cellColor = new Color(0.22f, 0.31f, 0.42f, 1f);
         [SerializeField] private Color alternateCellColor = new Color(0.28f, 0.39f, 0.51f, 1f);
 
+        /// <summary>
+        /// グリッドの横方向のセル数を取得する。
+        /// </summary>
         public int Columns => columns;
+
+        /// <summary>
+        /// グリッドの縦方向のセル数を取得する。
+        /// </summary>
         public int Rows => rows;
 
+        /// <summary>
+        /// 現在のグリッド設定をもとに、各セルを視覚的に確認できるオブジェクトとして生成する。
+        /// </summary>
         public void BuildVisuals()
         {
             ClearVisuals();
 
+            // 座標と見た目が一対一に対応するよう、すべてのセルを個別に生成する。
             for (var column = 0; column < columns; column++)
             {
                 for (var row = 0; row < rows; row++)
@@ -38,12 +54,19 @@ namespace AD3.Battle
             }
         }
 
+        /// <summary>
+        /// 指定した座標が、ユニットを配置・移動できるグリッド内にあるかを判定する。
+        /// </summary>
         public bool Contains(GridCoordinate coordinate)
         {
             return coordinate.Column >= 0 && coordinate.Column < columns
                 && coordinate.Row >= 0 && coordinate.Row < rows;
         }
 
+        /// <summary>
+        /// グリッド座標をシーン上のワールド座標へ変換する。
+        /// グリッド外の座標をユニットへ適用しないため、範囲外の場合は例外を送出する。
+        /// </summary>
         public Vector3 GetWorldPosition(GridCoordinate coordinate)
         {
             if (!Contains(coordinate))
@@ -54,6 +77,7 @@ namespace AD3.Battle
             return transform.TransformPoint(GetLocalPosition(coordinate));
         }
 
+        // グリッドの中心がローカル座標の原点になるようにセルの位置を計算する。
         private Vector3 GetLocalPosition(GridCoordinate coordinate)
         {
             var originX = -(columns - 1) * cellSize * 0.5f;
@@ -61,11 +85,13 @@ namespace AD3.Battle
             return new Vector3(originX + coordinate.Column * cellSize, originY + coordinate.Row * cellSize, 0f);
         }
 
+        // セルとユニットの簡易表示に利用する、1×1の白いスプライトを生成する。
         private static Sprite CreateSquareSprite()
         {
             return Sprite.Create(Texture2D.whiteTexture, new Rect(0f, 0f, 1f, 1f), new Vector2(0.5f, 0.5f), 1f);
         }
 
+        // 再生成時に古いセルが残らないよう、生成済みの子オブジェクトを削除する。
         private void ClearVisuals()
         {
             for (var index = transform.childCount - 1; index >= 0; index--)

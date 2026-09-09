@@ -3,7 +3,8 @@ using UnityEngine;
 namespace AD3.Battle
 {
     /// <summary>
-    /// Moves the attached player unit one cell per WASD key press.
+    /// WASD入力を、プレイヤーユニットのグリッド上での1セル移動に変換する。
+    /// 移動先がグリッド外かどうかの判定はBattleUnitに任せる。
     /// </summary>
     [RequireComponent(typeof(BattleUnit))]
     public sealed class PlayerGridMovement : MonoBehaviour

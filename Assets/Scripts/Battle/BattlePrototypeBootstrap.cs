@@ -1,3 +1,5 @@
+using AD3.Battle.Command;
+using AD3.Battle.Turn;
 using UnityEngine;
 
 namespace AD3.Battle
@@ -20,14 +22,17 @@ namespace AD3.Battle
             var grid = battleRoot.AddComponent<BattleGrid>();
             grid.BuildVisuals();
 
-            CreateUnit("Player", grid, new GridCoordinate(0, 0), new Color(0.22f, 0.72f, 1f, 1f), true);
+            var player = CreateUnit("Player", grid, new GridCoordinate(0, 0), new Color(0.22f, 0.72f, 1f, 1f), true);
             CreateUnit("Enemy", grid, new GridCoordinate(4, 4), new Color(1f, 0.31f, 0.31f, 1f), false);
 
-            // 第2段階のターン進行を、既存のグリッドとユニットに追加する。
-            battleRoot.AddComponent<BattleTurnController>();
+            // ターン進行とコマンド選択を相互に接続し、プレイヤーターンから選択を開始できるようにする。
+            var commandController = battleRoot.AddComponent<CommandController>();
+            var turnController = battleRoot.AddComponent<TurnController>();
+            commandController.Initialize(turnController, player.GetComponent<PlayerGridMovement>());
+            turnController.Initialize(commandController);
         }
 
-        private static void CreateUnit(string unitName, BattleGrid grid, GridCoordinate startPosition, Color color, bool isPlayer)
+        private static GameObject CreateUnit(string unitName, BattleGrid grid, GridCoordinate startPosition, Color color, bool isPlayer)
         {
             var unit = new GameObject(unitName);
             var renderer = unit.AddComponent<SpriteRenderer>();
@@ -43,6 +48,8 @@ namespace AD3.Battle
             {
                 unit.AddComponent<PlayerGridMovement>();
             }
+
+            return unit;
         }
     }
 }

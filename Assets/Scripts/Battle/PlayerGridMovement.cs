@@ -10,6 +10,21 @@ namespace AD3.Battle
     public sealed class PlayerGridMovement : MonoBehaviour
     {
         private BattleUnit playerUnit;
+        private bool isMovementInputEnabled;
+
+        /// <summary>
+        /// グリッド移動の入力を受け付ける状態かを取得する。
+        /// </summary>
+        public bool IsMovementInputEnabled => isMovementInputEnabled;
+
+        /// <summary>
+        /// グリッド移動の入力受付を有効または無効にする。
+        /// コマンド処理の仕様に応じて、移動可能なタイミングを外部から制御するために使用する。
+        /// </summary>
+        public void SetMovementInputEnabled(bool isEnabled)
+        {
+            isMovementInputEnabled = isEnabled;
+        }
 
         private void Awake()
         {
@@ -18,6 +33,11 @@ namespace AD3.Battle
 
         private void Update()
         {
+            if (!isMovementInputEnabled)
+            {
+                return;
+            }
+
             if (Input.GetKeyDown(KeyCode.W))
             {
                 TryMove(0, 1);

@@ -9,13 +9,17 @@ namespace AD3.Battle.Command
     /// </summary>
     public sealed class CommandController : MonoBehaviour
     {
+        [SerializeField, Min(0.01f)]
+        private float enemyMoveInterval = 0.45f;
+
         private readonly ActionController actionController = new ActionController();
         private readonly AdvanceController advanceController = new AdvanceController();
+        private readonly GuardController guardController = new GuardController();
         private readonly ItemController itemController = new ItemController();
-        private readonly RunController runController = new RunController();
 
         private TurnController turnController;
         private PlayerGridMovement playerGridMovement;
+        private DenebAdvanceState denebState;
         private CommandData currentCommand;
 
         /// <summary>
@@ -24,12 +28,26 @@ namespace AD3.Battle.Command
         public CommandData CurrentCommand => currentCommand;
 
         /// <summary>
-        /// コマンド完了を通知するターン管理と、移動入力を制御するプレイヤーを設定する。
+        /// 検証用にInspectorから調整できる、敵の1セル移動ごとの最短時間を取得する。
+        /// 将来は機動力に基づく値へ置き換えることを想定している。
         /// </summary>
-        public void Initialize(TurnController controller, PlayerGridMovement movement)
+        public float EnemyMoveInterval => enemyMoveInterval;
+
+        /// <summary>
+        /// コマンド完了を通知するターン管理と、ACTIONで利用するユニット参照を設定する。
+        /// </summary>
+        public void Initialize(
+            TurnController controller,
+            PlayerGridMovement movement,
+            BattleUnit playerUnit,
+            BattleUnit enemyUnit,
+            DenebAdvanceState state)
         {
             turnController = controller;
             playerGridMovement = movement;
+            denebState = state;
+            actionController.Initialize(movement, playerUnit, enemyUnit, state);
+            advanceController.Initialize(state, movement);
         }
 
         /// <summary>
@@ -43,12 +61,17 @@ namespace AD3.Battle.Command
         }
 
         /// <summary>
-        /// コマンド処理の仕様に応じて、プレイヤーのグリッド移動入力を制御する。
-        /// 各コマンドが移動可能にする具体的なタイミングは、この段階では定義しない。
+        /// コマンド選択中は常にプレイヤーのグリッド移動入力を停止する。
+        /// ACTION中の入力許可はActionControllerが管理する。
         /// </summary>
         public void SetMovementInputEnabled(bool isEnabled)
         {
             playerGridMovement.SetMovementInputEnabled(isEnabled);
+        }
+
+        private void Update()
+        {
+            actionController.UpdateAction(enemyMoveInterval);
         }
 
         private void SelectCommand(CommandType type)
@@ -68,16 +91,16 @@ namespace AD3.Battle.Command
             switch (currentCommand.Type)
             {
                 case CommandType.Action:
-                    actionController.Execute(currentCommand);
+                    actionController.Execute(currentCommand, enemyMoveInterval);
                     break;
                 case CommandType.Advance:
                     advanceController.Execute(currentCommand);
                     break;
+                case CommandType.Guard:
+                    guardController.Execute(currentCommand);
+                    break;
                 case CommandType.Item:
                     itemController.Execute(currentCommand);
-                    break;
-                case CommandType.Run:
-                    runController.Execute(currentCommand);
                     break;
             }
         }
@@ -95,13 +118,12 @@ namespace AD3.Battle.Command
                     actionController.Finish(currentCommand);
                     break;
                 case CommandType.Advance:
-                    advanceController.Finish(currentCommand);
+                    return;
+                case CommandType.Guard:
+                    guardController.Finish(currentCommand);
                     break;
                 case CommandType.Item:
                     itemController.Finish(currentCommand);
-                    break;
-                case CommandType.Run:
-                    runController.Finish(currentCommand);
                     break;
             }
 
@@ -111,7 +133,7 @@ namespace AD3.Battle.Command
             }
         }
 
-        // 第3段階の構造確認に必要な範囲で、選択中コマンドと状態を表示する。
+        // プロトタイプの選択・状態・突進可否を確認するための最小限の表示を行う。
         private void OnGUI()
         {
             if (turnController == null || turnController.CurrentTurn != TurnSide.Player)
@@ -119,11 +141,12 @@ namespace AD3.Battle.Command
                 return;
             }
 
-            GUI.Box(new Rect(16f, 104f, 250f, 176f), "コマンド確認");
+            GUI.Box(new Rect(16f, 104f, 250f, 210f), "コマンド確認");
 
             if (currentCommand == null)
             {
                 GUI.Label(new Rect(30f, 128f, 220f, 20f), "状態：Waiting");
+                GUI.Label(new Rect(30f, 150f, 220f, 20f), advanceController.CurrentAdvanceStatus.DisplayText);
                 DrawCommandButtons();
                 return;
             }
@@ -131,8 +154,19 @@ namespace AD3.Battle.Command
             GUI.Label(new Rect(30f, 132f, 220f, 24f), $"選択：{GetCommandName(currentCommand.Type)}");
             GUI.Label(new Rect(30f, 156f, 220f, 24f), $"状態：{currentCommand.State}");
 
+            if (currentCommand.Type == CommandType.Advance)
+            {
+                DrawAdvanceSelection();
+                return;
+            }
+
+            if (currentCommand.Type == CommandType.Action && denebState.IsTransformed)
+            {
+                GUI.Label(new Rect(30f, 180f, 220f, 20f), GetDashStatusText());
+            }
+
             if (currentCommand.State == CommandState.Executing
-                && GUI.Button(new Rect(30f, 190f, 220f, 24f), "コマンド処理を終了"))
+                && GUI.Button(new Rect(30f, 218f, 220f, 24f), "コマンド処理を終了"))
             {
                 FinishCurrentCommand();
             }
@@ -140,30 +174,70 @@ namespace AD3.Battle.Command
 
         private void DrawCommandButtons()
         {
-            if (GUI.Button(new Rect(30f, 152f, 105f, 24f), "ACTION"))
-            {
-                SelectCommand(CommandType.Action);
-            }
-
-            if (GUI.Button(new Rect(145f, 152f, 105f, 24f), "ADVANCE"))
+            if (GUI.Button(new Rect(30f, 178f, 105f, 24f), "ADVANCE"))
             {
                 SelectCommand(CommandType.Advance);
             }
 
-            if (GUI.Button(new Rect(30f, 186f, 105f, 24f), "ITEM"))
+            if (GUI.Button(new Rect(145f, 178f, 105f, 24f), "ACTION"))
+            {
+                SelectCommand(CommandType.Action);
+            }
+
+            if (GUI.Button(new Rect(30f, 212f, 105f, 24f), "GUARD"))
+            {
+                SelectCommand(CommandType.Guard);
+            }
+
+            if (GUI.Button(new Rect(145f, 212f, 105f, 24f), "ITEM"))
             {
                 SelectCommand(CommandType.Item);
             }
+        }
 
-            if (GUI.Button(new Rect(145f, 186f, 105f, 24f), "RUN"))
+        private void DrawAdvanceSelection()
+        {
+            if (advanceController.CurrentStage == AdvanceController.SelectionStage.Root)
             {
-                SelectCommand(CommandType.Run);
+                GUI.Label(new Rect(30f, 180f, 220f, 20f), "ADVANCEを選択");
+                if (GUI.Button(new Rect(30f, 208f, 220f, 24f), "はくちょう"))
+                {
+                    advanceController.SelectCygnus();
+                }
+
+                return;
+            }
+
+            GUI.Label(new Rect(30f, 180f, 220f, 20f), "はくちょう");
+
+            if (!advanceController.IsDenebTransformed)
+            {
+                if (GUI.Button(new Rect(30f, 208f, 220f, 24f), "デネブ"))
+                {
+                    advanceController.TransformDeneb(currentCommand);
+                    turnController.EndPlayerTurn();
+                }
+
+                return;
+            }
+
+            GUI.Label(new Rect(30f, 208f, 220f, 20f), "デネブ：変身中");
+            if (GUI.Button(new Rect(30f, 234f, 220f, 24f), "戻る"))
+            {
+                advanceController.CancelSelection(currentCommand);
+                BeginSelection();
             }
         }
 
         private static string GetCommandName(CommandType type)
         {
             return type.ToString().ToUpperInvariant();
+        }
+
+        private string GetDashStatusText()
+        {
+            var statusText = $"突進：{denebState.CurrentDashCharges} / {denebState.MaxDashCharges}";
+            return denebState.IsDashRecharging ? $"{statusText}（回復中）" : statusText;
         }
     }
 }

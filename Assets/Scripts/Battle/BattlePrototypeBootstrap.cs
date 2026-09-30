@@ -13,7 +13,7 @@ namespace AD3.Battle
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void CreatePrototype()
         {
-            if (Object.FindFirstObjectByType<BattleGrid>() != null)
+            if (Object.FindAnyObjectByType<BattleGrid>() != null)
             {
                 return;
             }
@@ -23,12 +23,18 @@ namespace AD3.Battle
             grid.BuildVisuals();
 
             var player = CreateUnit("Player", grid, new GridCoordinate(0, 0), new Color(0.22f, 0.72f, 1f, 1f), true);
-            CreateUnit("Enemy", grid, new GridCoordinate(4, 4), new Color(1f, 0.31f, 0.31f, 1f), false);
+            var enemy = CreateUnit("Enemy", grid, new GridCoordinate(4, 4), new Color(1f, 0.31f, 0.31f, 1f), false);
+            var denebState = battleRoot.AddComponent<DenebAdvanceState>();
 
             // ターン進行とコマンド選択を相互に接続し、プレイヤーターンから選択を開始できるようにする。
             var commandController = battleRoot.AddComponent<CommandController>();
             var turnController = battleRoot.AddComponent<TurnController>();
-            commandController.Initialize(turnController, player.GetComponent<PlayerGridMovement>());
+            commandController.Initialize(
+                turnController,
+                player.GetComponent<PlayerGridMovement>(),
+                player.GetComponent<BattleUnit>(),
+                enemy.GetComponent<BattleUnit>(),
+                denebState);
             turnController.Initialize(commandController);
         }
 
@@ -47,9 +53,23 @@ namespace AD3.Battle
             if (isPlayer)
             {
                 unit.AddComponent<PlayerGridMovement>();
+                CreateDirectionIndicator(unit.transform);
             }
 
             return unit;
+        }
+
+        private static void CreateDirectionIndicator(Transform playerTransform)
+        {
+            var indicator = new GameObject("Direction Indicator");
+            indicator.transform.SetParent(playerTransform, false);
+            indicator.transform.localPosition = Vector3.right * 0.33f;
+            indicator.transform.localScale = new Vector3(0.18f, 0.32f, 1f);
+
+            var renderer = indicator.AddComponent<SpriteRenderer>();
+            renderer.sprite = Sprite.Create(Texture2D.whiteTexture, new Rect(0f, 0f, 1f, 1f), new Vector2(0.5f, 0.5f), 1f);
+            renderer.color = Color.white;
+            renderer.sortingOrder = 2;
         }
     }
 }

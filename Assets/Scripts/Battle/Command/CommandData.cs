@@ -5,10 +5,10 @@ namespace AD3.Battle.Command
     /// </summary>
     public enum CommandType
     {
-        Action,
         Advance,
-        Item,
-        Run
+        Action,
+        Guard,
+        Item
     }
 
     /// <summary>

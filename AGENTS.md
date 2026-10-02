@@ -1,63 +1,176 @@
 # AD³ Development Instructions
 
-## Project
+## プロジェクト
 
-AD³ is a 2D fantasy JRPG being developed with Unity and C#.
+AD³はUnityとC#で開発する2DファンタジーJRPGである。現在は5×5グリッドを基盤とした戦闘プロトタイプを開発している。
 
-The current project is a battle prototype based on a 5×5 grid.
+## Codexの役割
 
-## Development Philosophy
+CodexはAD³の実装担当であり、主に以下を担う。
 
-The developer makes all game design and specification decisions.
+- Unity / C#実装
+- 既存コードの調査
+- バグ修正
+- 必要なリファクタリング
+- テスト
+- Git差分の確認
+- 必要なDocs更新
 
-Codex is responsible for implementing the approved specifications in the Unity project.
+ゲーム仕様、キャラクター設定、世界観設定の最終決定は開発者が行う。仕様が不明な場合、Codexは独断で補完しない。
 
-Do not independently change game mechanics, story, world setting, or game design.
+## 仕様とSource of Truth
 
-## Before Making Changes
+正式Docsは以下の4ファイルとする。
 
-- Read this file before working on the project.
-- Read the relevant documents in `Docs/` before implementing related systems.
-- Inspect the existing Unity project and code before modifying it.
-- Prefer modifying existing systems when appropriate instead of creating unnecessary duplicate systems.
+1. `Docs/GameDesign.md`
+2. `Docs/BattleSystem.md`
+3. `Docs/DevelopmentRoadmap.md`
+4. `Docs/Changelog.md`
 
-## Implementation
+原則的な優先順位は以下のとおりとする。
 
-- Use C# for Unity scripts.
-- Keep code readable and maintainable.
-- Keep systems modular and extensible.
-- Avoid unnecessary complexity.
-- Do not modify Unity project settings unless required.
-- Do not create unnecessary assets or scripts.
+```text
+GameDesign.md / BattleSystem.md
+↓
+DevelopmentRoadmap.md
+↓
+Changelog.md
+↓
+過去の実装・過去の会話
+```
 
+ただし、開発者とChatGPTの現在の会話で正式決定され、実装指示に明記されているがDocsへ未反映の内容は「確定・Docs未反映」として扱う。
 
-## Specification Priority
+Docsと実装指示に矛盾がある場合は、勝手に解釈・実装せず、矛盾点を報告する。
 
-The current project documentation is the source of truth for game specifications.
+## 実装前の確認
 
-If the requested implementation conflicts with the existing documentation, stop and explain the conflict before making changes.
+- 作業開始前に本ファイルを確認する。
+- 今回の変更に関係するDocsを確認する。
+- 戦闘関連では原則として`BattleSystem.md`と`DevelopmentRoadmap.md`を確認する。
+- 必要に応じて`GameDesign.md`と`Changelog.md`も確認する。
+- 既存のUnityプロジェクト、Scene、コードを調査してから変更する。
+- 不要な重複クラスを作らず、適切な場合は既存システムを変更・再利用する。
 
-## Code Comments
+仕様とDocsに矛盾がある場合は、実装を進める前に報告する。
 
-- C# comments and XML documentation comments (`/// <summary>`, etc.) should generally be written in Japanese.
-- Keep class, method, variable, and property names in English.
-- Comments should explain the purpose and design intent of the code rather than simply translating the implementation.
-- Add comments when they help explain complex logic or important design decisions.
-- Avoid excessive comments for code whose purpose is already obvious.
-- When modifying existing code, translate relevant English comments into Japanese where practical.
-- Do not change functionality or specifications solely for the purpose of translating comments.
+## 実装指示の扱い
+
+実装指示では、以下を区別して扱う。
+
+- 前提仕様
+- 実装対象
+- 対象外
+- 仮仕様
+- 未確定
+- 参照Docs
+
+Codexはこれらを混同しない。未確定事項を実装上の都合だけで確定しない。どうしても判断が必要な場合は作業を停止して報告する。
+
+## 実装方針
+
+- UnityスクリプトはC#で実装する。
+- コードは読みやすく、保守・拡張しやすく保つ。
+- 完成版を一度に作るより、ゲームとして面白いかを確認する最小プロトタイプを優先する。
+- 将来必要になるかもしれないという理由だけで、不要なクラス、大規模抽象化、汎用システム、未使用機能を先行実装しない。
+- ただし、明らかに後から拡張不能になる設計は避ける。
+- Unity Project Settingsは、明示的な必要性または依頼がない限り変更しない。
+- 不要なAsset、Script、Unity生成物を作成しない。
+- 依頼と無関係なコードや設定を変更しない。
+
+## Codexが独断で変更しないもの
+
+- ゲーム仕様
+- キャラクター設定
+- 世界観設定
+- ADVANCE / DESIRE / SKILLの仕様
+- 戦闘ルール
+- 重要なバランス値
+- 既存の正式仕様
+- Unity Project Settings
+- 依頼と無関係なコード
+- Docsの意味内容
+
+変更が必要に見える場合も、まず理由と影響範囲を報告する。
+
+## コードコメント
+
+- C#コメントおよびXMLドキュメントコメント（`/// <summary>`など）は原則として日本語で記述する。
+- クラス、メソッド、変数、プロパティなどの識別子は英語の命名規則を維持する。
+- コメントはコードの逐語訳ではなく、処理の目的や設計意図を説明する。
+- 複雑なロジックや重要な設計判断には、必要に応じてコメントを追加する。
+- 自明なコードへの過剰なコメントは避ける。
+- 既存コードを変更する場合は、対象コメントを可能な範囲で日本語へ統一する。
+- コメントの日本語化だけを理由に機能や仕様を変更しない。
+
+## Docs更新ルール
+
+- `GameDesign.md`：ゲーム全体の正式設定、世界観、主要概念
+- `BattleSystem.md`：戦闘システムの正式仕様、現在のプロトタイプ仕様
+- `DevelopmentRoadmap.md`：現在の開発段階、完了状況、次の検証内容
+- `Changelog.md`：実際に行われた変更履歴
+
+単なるアイデアは正式Docsへ書かない。Docsを更新する場合は、新しい仕様を独断で作らず、決定済みまたは実装済みの内容を反映する。
+
+Docsの確認頻度は以下を基準とする。
+
+- 小規模変更：関連Docsを確認する。
+- 重要な仕様変更：`GameDesign.md`または`BattleSystem.md`を必ず確認する。
+- Phase完了時：4Docsすべてを横断確認する。
+
+横断確認では、以下を確認する。
+
+- 文書間の矛盾
+- 古い仕様の残存
+- 決定済み内容の未反映
+- 仮仕様と正式仕様の混同
+- Roadmapと実装状況のずれ
+- Changelog記録漏れ
 
 ## Git
 
-Keep changes focused on the requested task.
+- 変更は依頼された作業に集中させ、無関係な変更を含めない。
+- 大きな変更の前には、変更内容と理由を説明する。
+- Conventional Commitsを使用する。
 
-Do not make unrelated changes.
+例：
 
-Before making large changes, explain what will be changed and why.
+- `feat(scope): ...`
+- `fix(scope): ...`
+- `docs: ...`
+- `refactor(scope): ...`
+- `test(scope): ...`
+- `chore: ...`
 
-## Important
+- 細かな編集ごとではなく、意味のある変更単位でcommitする。
+- Phase完了時は必要に応じて`feat(battle): complete Phase X ...`のような完了地点を残す。
+- 履歴書き換え、force push、reset、未コミット変更の破棄は、明示的な許可なしに行わない。
 
-Codex is an implementation agent.
+## 実装後の確認
 
-Game design decisions must be made by the developer.
+最低限、以下を確認する。
 
+- コンパイルエラー
+- `git diff`
+- `git diff --check`
+- 意図しない変更
+- `.meta`ファイルの問題
+- 関係ないファイルの変更
+- Docs更新要否
+
+Unity上で実プレイ確認が必要な項目は、Codexの確認だけで正式完了扱いにしない。開発者によるUnity確認後に正式完了とする。
+
+## 完了報告
+
+実装後は、以下を報告する。
+
+- 変更したファイル
+- 実装内容
+- 仮仕様
+- 未実装部分
+- Docs更新内容
+- テスト・確認結果
+- 問題点
+- Git状態
+
+「問題なし」だけで終わらせず、何を確認したか分かるように報告する。

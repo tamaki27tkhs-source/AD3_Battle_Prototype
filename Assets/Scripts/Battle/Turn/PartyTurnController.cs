@@ -140,7 +140,10 @@ namespace AD3.Battle.Turn
         private void BeginCurrentPlannedAction()
         {
             var plannedAction = plannedActions[executingActionIndex];
-            if (plannedAction.CommandType == CommandType.Action)
+            if (plannedAction.CommandType == CommandType.Action
+                || (plannedAction.CommandType == CommandType.Advance
+                    && plannedAction.Actor.DenebState != null
+                    && !plannedAction.Actor.DenebState.IsTransformed))
             {
                 partyController.PrepareMemberForAction(plannedAction.Actor);
             }
@@ -178,46 +181,58 @@ namespace AD3.Battle.Turn
                 return;
             }
 
-            GUI.Box(new Rect(12f, 78f, 260f, 146f), "パーティ");
-            GUI.Label(new Rect(22f, 101f, 240f, 18f), $"状態：{GetStateName(CurrentState)}");
-            GUI.Label(new Rect(22f, 119f, 240f, 18f), $"グリッド上：{partyController.ActiveGridMember.DisplayName}");
-
+            var rowStyle = new GUIStyle(GUI.skin.label) { wordWrap = true };
+            var rowTexts = new string[partyController.Members.Count];
+            var rowHeights = new float[rowTexts.Length];
+            var footerTop = 160f;
             for (var index = 0; index < partyController.Members.Count; index++)
             {
                 var member = partyController.Members[index];
                 var planText = index < plannedActions.Count
                     ? plannedActions[index].GetDisplayText()
                     : $"{member.DisplayName}：未決定";
-                var tempoText = $"テンポ：{member.RemainingTempoUpActions}";
-                GUI.Label(new Rect(22f, 137f + index * 18f, 158f, 18f), planText);
-                GUI.Label(new Rect(184f, 137f + index * 18f, 76f, 18f), tempoText);
+                rowTexts[index] = $"{index + 1}. {planText} / テンポ：{member.RemainingTempoUpActions}";
+                rowHeights[index] = Mathf.Max(20f, rowStyle.CalcHeight(new GUIContent(rowTexts[index]), 240f));
+                footerTop += rowHeights[index] + 2f;
             }
+
+            var panelHeight = footerTop - 78f + (CurrentState == PartyTurnState.Review ? 38f : 12f);
+            GUI.Box(new Rect(12f, 78f, 260f, panelHeight), $"パーティ：{GetStateName(CurrentState)}");
 
             if (CurrentState == PartyTurnState.Planning)
             {
-                GUI.Label(new Rect(22f, 174f, 240f, 18f), $"Planning中：{PlanningMember.DisplayName}");
-                return;
+                GUI.Label(new Rect(22f, 101f, 240f, 18f), $"Planning中：{PlanningMember.DisplayName}");
+            }
+            else if (CurrentState == PartyTurnState.Review)
+            {
+                GUI.Label(new Rect(22f, 101f, 240f, 18f), "Review：予定行動を確認");
+            }
+            else if (CurrentState == PartyTurnState.Executing)
+            {
+                GUI.Label(new Rect(22f, 101f, 240f, 18f), $"Execution中：{ExecutingMember.DisplayName}");
+            }
+
+            GUI.Label(new Rect(22f, 120f, 240f, 18f), $"グリッド上：{partyController.ActiveGridMember.DisplayName}");
+            GUI.Label(new Rect(22f, 140f, 240f, 18f), "行動順 / 計画");
+
+            var rowTop = 160f;
+            for (var index = 0; index < rowTexts.Length; index++)
+            {
+                GUI.Label(new Rect(22f, rowTop, 240f, rowHeights[index]), rowTexts[index], rowStyle);
+                rowTop += rowHeights[index] + 2f;
             }
 
             if (CurrentState == PartyTurnState.Review)
             {
-                GUI.Label(new Rect(22f, 174f, 240f, 18f), "計画を確認してください。");
-                if (GUI.Button(new Rect(22f, 194f, 112f, 20f), "やり直す"))
+                if (GUI.Button(new Rect(22f, footerTop + 4f, 112f, 20f), "やり直す"))
                 {
                     ResetPlanning();
                 }
 
-                if (GUI.Button(new Rect(144f, 194f, 112f, 20f), "実行開始"))
+                if (GUI.Button(new Rect(144f, footerTop + 4f, 112f, 20f), "実行開始"))
                 {
                     StartExecution();
                 }
-
-                return;
-            }
-
-            if (CurrentState == PartyTurnState.Executing)
-            {
-                GUI.Label(new Rect(22f, 194f, 240f, 18f), $"Execution中：{ExecutingMember.DisplayName}");
             }
         }
 

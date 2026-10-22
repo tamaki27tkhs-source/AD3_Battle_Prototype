@@ -39,7 +39,11 @@ namespace AD3.Battle.Command
             denebState = actor.DenebState;
             enemyActionMovement = new EnemyActionMovement(playerUnit, enemyUnit);
 
-            command.BeginExecution();
+            // 変身から続くACTIONでは、同じ予定行動のExecuting状態を引き継ぐ。
+            if (command.State == CommandState.Waiting)
+            {
+                command.BeginExecution();
+            }
             isActionActive = true;
             isTouchingEnemy = IsTouchingEnemy();
             isDashing = false;

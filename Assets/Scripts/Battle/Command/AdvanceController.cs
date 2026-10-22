@@ -25,18 +25,16 @@ namespace AD3.Battle.Command
         /// <summary>
         /// デネブへ変身し、変身後の移動間隔を対象メンバーへ反映する。
         /// </summary>
-        public void TransformDeneb(PartyMember actor, CommandData command)
+        public void TransformDeneb(PartyMember actor)
         {
             if (actor.DenebState == null)
             {
                 Debug.LogWarning("デネブ状態を持たないメンバーに変身処理が要求されました。");
-                command.Finish();
                 return;
             }
 
             actor.DenebState.Transform();
             actor.GridMovement.SetMoveIntervalOverride(actor.DenebState.TransformedMoveInterval);
-            command.Finish();
             Debug.Log("デネブへ変身しました。");
         }
 

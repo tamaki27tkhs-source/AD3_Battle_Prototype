@@ -30,6 +30,12 @@ namespace AD3.Battle.Command
         private PlannedAction executingAction;
         private Action<PlannedAction> executionCompleted;
         private CommandData currentCommand;
+        private bool isActionRunning;
+        private string hoveredSelectionInfo;
+        private string focusedSelectionInfo;
+        private string lastSelectionInfo;
+        private bool useKeyboardFocusInfo;
+        private Vector2 selectionInfoScroll;
 
         private static float CommandPanelLeft => Screen.width - CommandPanelWidth - CommandPanelMargin;
 
@@ -104,13 +110,12 @@ namespace AD3.Battle.Command
             executingAction = plannedAction;
             executionCompleted = onCompleted;
             currentCommand = new CommandData(plannedAction.CommandType);
+            isActionRunning = false;
 
             switch (plannedAction.CommandType)
             {
                 case CommandType.Action:
-                    plannedAction.Actor.GridMovement.SetMoveIntervalMultiplier(
-                        plannedAction.Actor.TempoUpMoveIntervalMultiplier);
-                    actionController.Execute(currentCommand, plannedAction.Actor, enemyMoveInterval);
+                    BeginAction(plannedAction.Actor);
                     break;
                 case CommandType.Advance:
                     ExecuteAdvance(plannedAction);
@@ -124,6 +129,14 @@ namespace AD3.Battle.Command
             }
         }
 
+        // デネブ変身後も同じPlannedAction内でACTIONを続け、終了時だけ完了通知を送る。
+        private void BeginAction(PartyMember actor)
+        {
+            isActionRunning = true;
+            actor.GridMovement.SetMoveIntervalMultiplier(actor.TempoUpMoveIntervalMultiplier);
+            actionController.Execute(currentCommand, actor, enemyMoveInterval);
+        }
+
         private void ExecuteAdvance(PlannedAction plannedAction)
         {
             currentCommand.BeginExecution();
@@ -134,7 +147,9 @@ namespace AD3.Battle.Command
             }
             else if (plannedAction.Actor.DenebState != null)
             {
-                advanceController.TransformDeneb(plannedAction.Actor, currentCommand);
+                advanceController.TransformDeneb(plannedAction.Actor);
+                BeginAction(plannedAction.Actor);
+                return;
             }
             else
             {
@@ -154,19 +169,23 @@ namespace AD3.Battle.Command
                 return;
             }
 
-            switch (currentCommand.Type)
+            if (isActionRunning)
             {
-                case CommandType.Action:
-                    actionController.Finish(currentCommand);
-                    break;
-                case CommandType.Guard:
-                    guardController.Finish(currentCommand);
-                    break;
-                case CommandType.Item:
-                    itemController.Finish(currentCommand);
-                    break;
-                case CommandType.Advance:
-                    return;
+                actionController.Finish(currentCommand);
+            }
+            else
+            {
+                switch (currentCommand.Type)
+                {
+                    case CommandType.Guard:
+                        guardController.Finish(currentCommand);
+                        break;
+                    case CommandType.Item:
+                        itemController.Finish(currentCommand);
+                        break;
+                    case CommandType.Advance:
+                        return;
+                }
             }
 
             if (currentCommand.State == CommandState.Finished)
@@ -180,7 +199,7 @@ namespace AD3.Battle.Command
             var completedAction = executingAction;
             var onCompleted = executionCompleted;
 
-            if (completedAction.CommandType == CommandType.Action)
+            if (isActionRunning)
             {
                 completedAction.Actor.GridMovement.SetMoveIntervalMultiplier(1f);
             }
@@ -188,6 +207,7 @@ namespace AD3.Battle.Command
             currentCommand = null;
             executingAction = null;
             executionCompleted = null;
+            isActionRunning = false;
             onCompleted?.Invoke(completedAction);
         }
 
@@ -248,6 +268,13 @@ namespace AD3.Battle.Command
         {
             GUI.Box(new Rect(CommandPanelLeft, 12f, CommandPanelWidth, 208f), "コマンド計画");
             GUI.Label(new Rect(CommandPanelContentLeft, 36f, 196f, 18f), $"Planning中：{planningActor.DisplayName}");
+            if (Event.current.type == EventType.MouseMove || Event.current.type == EventType.MouseDown)
+            {
+                useKeyboardFocusInfo = false;
+            }
+
+            hoveredSelectionInfo = null;
+            focusedSelectionInfo = null;
 
             switch (planningStage)
             {
@@ -267,28 +294,38 @@ namespace AD3.Battle.Command
                     DrawTargetSelection();
                     break;
             }
+
+            HandlePlanningFocusNavigation();
+            var selectionInfo = useKeyboardFocusInfo
+                ? focusedSelectionInfo ?? hoveredSelectionInfo
+                : hoveredSelectionInfo ?? focusedSelectionInfo;
+            DrawSelectionInfo(selectionInfo ?? "項目にカーソルを合わせるか、Tabキーで選択してください。");
         }
 
         private void DrawBasicCommandSelection()
         {
             GUI.Label(new Rect(CommandPanelContentLeft, 57f, 196f, 18f), "コマンドを選択");
 
-            if (GUI.Button(new Rect(CommandPanelContentLeft, 80f, 93f, 22f), "ADVANCE"))
+            if (DrawPlanningButton(new Rect(CommandPanelContentLeft, 80f, 93f, 22f), "ADVANCE", "command-advance",
+                    "ADVANCE\nキャラクターの能力を選択します。\n次：ADVANCE / DESIRE / SKILLの選択へ。"))
             {
                 planningStage = PlanningStage.Advance;
             }
 
-            if (GUI.Button(new Rect(CommandPanelContentLeft + 103f, 80f, 93f, 22f), "ACTION"))
+            if (DrawPlanningButton(new Rect(CommandPanelContentLeft + 103f, 80f, 93f, 22f), "ACTION", "command-action",
+                    "ACTION\n実行時：グリッド上で移動し、敵との新規接触でHIT。\n計画確定後：次のメンバーの選択へ。"))
             {
                 SelectBasicCommand(CommandType.Action);
             }
 
-            if (GUI.Button(new Rect(CommandPanelContentLeft, 110f, 93f, 22f), "GUARD"))
+            if (DrawPlanningButton(new Rect(CommandPanelContentLeft, 110f, 93f, 22f), "GUARD", "command-guard",
+                    "GUARD\n実行時：確認用の仮処理。\n正式なダメージ軽減は未実装です。"))
             {
                 SelectBasicCommand(CommandType.Guard);
             }
 
-            if (GUI.Button(new Rect(CommandPanelContentLeft + 103f, 110f, 93f, 22f), "ITEM"))
+            if (DrawPlanningButton(new Rect(CommandPanelContentLeft + 103f, 110f, 93f, 22f), "ITEM", "command-item",
+                    "ITEM\n実行時：確認用の仮処理。\nアイテムの選択・効果は未実装です。"))
             {
                 SelectBasicCommand(CommandType.Item);
             }
@@ -297,7 +334,9 @@ namespace AD3.Battle.Command
         private void DrawAdvanceSelection()
         {
             GUI.Label(new Rect(CommandPanelContentLeft, 57f, 196f, 18f), "ADVANCEを選択");
-            if (GUI.Button(new Rect(CommandPanelContentLeft, 80f, 196f, 22f), planningActor.AdvanceName))
+            var advanceInfo = $"ADVANCE：{planningActor.AdvanceName}\nDESIRE：{planningActor.DesireName}\n次：DESIREの選択へ。";
+            if (DrawPlanningButton(new Rect(CommandPanelContentLeft, 80f, 196f, 22f), planningActor.AdvanceName,
+                    "advance", advanceInfo))
             {
                 planningStage = PlanningStage.Desire;
             }
@@ -308,7 +347,11 @@ namespace AD3.Battle.Command
         private void DrawDesireSelection()
         {
             GUI.Label(new Rect(CommandPanelContentLeft, 57f, 196f, 18f), $"{planningActor.AdvanceName}：DESIREを選択");
-            if (GUI.Button(new Rect(CommandPanelContentLeft, 80f, 196f, 22f), planningActor.DesireName))
+            var desireInfo = planningActor.DenebState != null
+                ? "DESIRE：デネブ\nADVANCE：はくちょう座 / 変身\n効果：変身して機動力上昇。未変身から発動すると、そのままACTIONへ移行。変身はターンをまたいで維持。変身中はSKILL『突進』を使用可能。\n次：変身の選択へ。"
+                : $"DESIRE：{planningActor.DesireName}\nADVANCE：{planningActor.AdvanceName} / 道具\n次：SKILLの選択へ。";
+            if (DrawPlanningButton(new Rect(CommandPanelContentLeft, 80f, 196f, 22f), planningActor.DesireName,
+                    "desire", desireInfo))
             {
                 planningStage = PlanningStage.Skill;
             }
@@ -328,7 +371,8 @@ namespace AD3.Battle.Command
                 }
 
                 GUI.Label(new Rect(CommandPanelContentLeft, 57f, 196f, 18f), "デネブ：変身を計画");
-                if (GUI.Button(new Rect(CommandPanelContentLeft, 80f, 196f, 22f), "変身"))
+                if (DrawPlanningButton(new Rect(CommandPanelContentLeft, 80f, 196f, 22f), "変身", "skill-transform",
+                        "デネブ：変身\n実行時：デネブ形態へ変身し、同じ行動の中でACTIONを開始。機動力が上昇し、突進を使用可能。変身はターンをまたいで維持。\nACTION終了時に予定行動が完了します。"))
                 {
                     SubmitDenebTransformation();
                 }
@@ -338,7 +382,8 @@ namespace AD3.Battle.Command
             }
 
             GUI.Label(new Rect(CommandPanelContentLeft, 57f, 196f, 18f), "SKILLを選択");
-            if (GUI.Button(new Rect(CommandPanelContentLeft, 80f, 196f, 22f), planningActor.SupportSkillName))
+            if (DrawPlanningButton(new Rect(CommandPanelContentLeft, 80f, 196f, 22f), planningActor.SupportSkillName,
+                    "skill-support", "SKILL：テンポアップ\nDESIRE：ベガ\n対象：味方1人。移動間隔を短縮し、デネブの速度上昇と併用可能。対象の次の2回の完了行動が持続基準。\n次：対象の選択へ。"))
             {
                 planningStage = PlanningStage.Target;
             }
@@ -349,12 +394,16 @@ namespace AD3.Battle.Command
         private void DrawTargetSelection()
         {
             GUI.Label(new Rect(CommandPanelContentLeft, 57f, 196f, 18f), "テンポアップの対象を選択");
-            for (var index = 0; index < planningTargets.Count; index++)
+            var targets = planningTargets;
+            for (var index = 0; index < targets.Count; index++)
             {
-                var target = planningTargets[index];
-                if (GUI.Button(new Rect(CommandPanelContentLeft, 80f + index * 28f, 196f, 22f), target.DisplayName))
+                var target = targets[index];
+                if (DrawPlanningButton(new Rect(CommandPanelContentLeft, 80f + index * 28f, 196f, 22f),
+                        target.DisplayName, $"target-{index}",
+                        $"テンポアップ\n対象：{target.DisplayName}\n実行時：対象の移動間隔を短縮し、次の2回の完了行動を数えます。\n確定後：次のメンバーの計画へ。"))
                 {
                     SubmitTempoUp(target);
+                    return;
                 }
             }
 
@@ -363,26 +412,134 @@ namespace AD3.Battle.Command
 
         private void DrawBackToCommandButton()
         {
-            if (GUI.Button(new Rect(CommandPanelContentLeft, 170f, 196f, 20f), "コマンド選択へ戻る"))
+            if (DrawPlanningButton(new Rect(CommandPanelContentLeft, 170f, 196f, 20f),
+                    "コマンド選択へ戻る", "back", "選択を確定せず、メインコマンドへ戻ります。"))
             {
                 planningStage = PlanningStage.Command;
             }
         }
 
+        // ボタンの名前を選択情報と結び付け、マウスとキーボードの両方から同じ説明を参照する。
+        private bool DrawPlanningButton(Rect rect, string label, string controlName, string info)
+        {
+            GUI.SetNextControlName(controlName);
+            var clicked = GUI.Button(rect, label);
+
+            if (rect.Contains(Event.current.mousePosition))
+            {
+                hoveredSelectionInfo = info;
+            }
+
+            if (GUI.GetNameOfFocusedControl() == controlName)
+            {
+                focusedSelectionInfo = info;
+            }
+
+            return clicked;
+        }
+
+        private void HandlePlanningFocusNavigation()
+        {
+            if (Event.current.type != EventType.KeyDown)
+            {
+                return;
+            }
+
+            var forward = Event.current.keyCode == KeyCode.Tab && !Event.current.shift
+                || Event.current.keyCode == KeyCode.DownArrow
+                || Event.current.keyCode == KeyCode.RightArrow;
+            var backward = Event.current.keyCode == KeyCode.Tab && Event.current.shift
+                || Event.current.keyCode == KeyCode.UpArrow
+                || Event.current.keyCode == KeyCode.LeftArrow;
+
+            if (!forward && !backward)
+            {
+                return;
+            }
+
+            var controlNames = GetPlanningControlNames();
+            var currentIndex = Array.IndexOf(controlNames, GUI.GetNameOfFocusedControl());
+            var nextIndex = currentIndex < 0
+                ? forward ? 0 : controlNames.Length - 1
+                : forward
+                    ? (currentIndex + 1) % controlNames.Length
+                    : (currentIndex + controlNames.Length - 1) % controlNames.Length;
+            GUI.FocusControl(controlNames[nextIndex]);
+            useKeyboardFocusInfo = true;
+            Event.current.Use();
+        }
+
+        private string[] GetPlanningControlNames()
+        {
+            switch (planningStage)
+            {
+                case PlanningStage.Command:
+                    return new[] { "command-advance", "command-action", "command-guard", "command-item" };
+                case PlanningStage.Advance:
+                    return new[] { "advance", "back" };
+                case PlanningStage.Desire:
+                    return new[] { "desire", "back" };
+                case PlanningStage.Skill:
+                    return planningActor.DenebState != null && planningActor.DenebState.IsTransformed
+                        ? new[] { "back" }
+                        : new[] { planningActor.DenebState != null ? "skill-transform" : "skill-support", "back" };
+                case PlanningStage.Target:
+                    var names = new string[planningTargets.Count + 1];
+                    for (var index = 0; index < planningTargets.Count; index++)
+                    {
+                        names[index] = $"target-{index}";
+                    }
+
+                    names[planningTargets.Count] = "back";
+                    return names;
+                default:
+                    return new[] { "back" };
+            }
+        }
+
+        private void DrawSelectionInfo(string info)
+        {
+            var panelHeight = Mathf.Max(90f, Mathf.Min(250f, Screen.height - 238f));
+            GUI.Box(new Rect(CommandPanelLeft, 226f, CommandPanelWidth, panelHeight), "選択情報");
+
+            if (lastSelectionInfo != info)
+            {
+                selectionInfoScroll = Vector2.zero;
+                lastSelectionInfo = info;
+            }
+
+            var style = new GUIStyle(GUI.skin.label) { wordWrap = true };
+            var content = new GUIContent(info);
+            var contentHeight = Mathf.Max(panelHeight - 34f, style.CalcHeight(content, 180f) + 8f);
+            selectionInfoScroll = GUI.BeginScrollView(
+                new Rect(CommandPanelContentLeft, 250f, 196f, panelHeight - 34f),
+                selectionInfoScroll,
+                new Rect(0f, 0f, 180f, contentHeight));
+            GUI.Label(new Rect(0f, 0f, 180f, contentHeight), content, style);
+            GUI.EndScrollView();
+        }
+
         private void DrawExecution()
         {
-            GUI.Box(new Rect(CommandPanelLeft, 12f, CommandPanelWidth, 150f), "コマンド実行");
-            GUI.Label(new Rect(CommandPanelContentLeft, 36f, 196f, 18f), executingAction.GetDisplayText());
-            GUI.Label(new Rect(CommandPanelContentLeft, 56f, 196f, 18f), $"状態：{currentCommand.State}");
+            GUI.Box(new Rect(CommandPanelLeft, 12f, CommandPanelWidth, 190f), "コマンド実行");
+            var actionText = executingAction.GetDisplayText();
+            if (isActionRunning && executingAction.CommandType == CommandType.Advance)
+            {
+                actionText += " → ACTION中";
+            }
 
-            if (currentCommand.Type == CommandType.Action && executingAction.Actor.DenebState != null
+            GUI.Label(new Rect(CommandPanelContentLeft, 36f, 196f, 58f), actionText,
+                new GUIStyle(GUI.skin.label) { wordWrap = true });
+            GUI.Label(new Rect(CommandPanelContentLeft, 97f, 196f, 18f), $"状態：{currentCommand.State}");
+
+            if (isActionRunning && executingAction.Actor.DenebState != null
                 && executingAction.Actor.DenebState.IsTransformed)
             {
-                GUI.Label(new Rect(CommandPanelContentLeft, 76f, 196f, 18f), GetDashStatusText(executingAction.Actor.DenebState));
+                GUI.Label(new Rect(CommandPanelContentLeft, 118f, 196f, 18f), GetDashStatusText(executingAction.Actor.DenebState));
             }
 
             if (currentCommand.State == CommandState.Executing
-                && GUI.Button(new Rect(CommandPanelContentLeft, 108f, 196f, 22f), "コマンド処理を終了"))
+                && GUI.Button(new Rect(CommandPanelContentLeft, 150f, 196f, 22f), "コマンド処理を終了"))
             {
                 FinishCurrentCommand();
             }

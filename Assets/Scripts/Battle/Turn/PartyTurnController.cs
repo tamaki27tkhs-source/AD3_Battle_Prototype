@@ -1,0 +1,236 @@
+using System;
+using System.Collections.Generic;
+using AD3.Battle.Command;
+using AD3.Battle.Party;
+using UnityEngine;
+
+namespace AD3.Battle.Turn
+{
+    /// <summary>
+    /// 第5段階のプレイヤー陣営ターンを、Planning・Review・Executionの単位で進行する。
+    /// 個々のコマンド完了では敵ターンへ進めず、全パーティメンバーの予定行動完了後にTurnControllerへ通知する。
+    /// </summary>
+    public sealed class PartyTurnController : MonoBehaviour
+    {
+        /// <summary>
+        /// パーティ全体の行動計画と実行の進行状態を表す。
+        /// </summary>
+        public enum PartyTurnState
+        {
+            Planning,
+            Review,
+            Executing,
+            Completed
+        }
+
+        private readonly List<PlannedAction> plannedActions = new List<PlannedAction>();
+        private TurnController turnController;
+        private PartyController partyController;
+        private CommandController commandController;
+        private int planningMemberIndex;
+        private int executingActionIndex;
+
+        /// <summary>
+        /// 現在のパーティターンの進行状態を取得する。
+        /// </summary>
+        public PartyTurnState CurrentState { get; private set; }
+
+        /// <summary>
+        /// Reviewで確認する予定行動の一覧を取得する。
+        /// </summary>
+        public IReadOnlyList<PlannedAction> PlannedActions => plannedActions;
+
+        /// <summary>
+        /// Planning中のメンバーを取得する。Review以降はnullになる。
+        /// </summary>
+        public PartyMember PlanningMember => CurrentState == PartyTurnState.Planning
+            ? partyController.Members[planningMemberIndex]
+            : null;
+
+        /// <summary>
+        /// Execution中のメンバーを取得する。Planning・Review中はnullになる。
+        /// </summary>
+        public PartyMember ExecutingMember => CurrentState == PartyTurnState.Executing
+            ? plannedActions[executingActionIndex].Actor
+            : null;
+
+        /// <summary>
+        /// 陣営ターン、パーティ、コマンド選択・実行を接続する。
+        /// </summary>
+        public void Initialize(TurnController controller, PartyController party, CommandController commands)
+        {
+            turnController = controller;
+            partyController = party;
+            commandController = commands;
+            commandController.PlannedActionSelected += HandlePlannedActionSelected;
+        }
+
+        private void OnDestroy()
+        {
+            if (commandController != null)
+            {
+                commandController.PlannedActionSelected -= HandlePlannedActionSelected;
+            }
+        }
+
+        /// <summary>
+        /// 新しいプレイヤーターンのPlanningを開始する。
+        /// </summary>
+        public void BeginPlayerTurn()
+        {
+            plannedActions.Clear();
+            planningMemberIndex = 0;
+            executingActionIndex = 0;
+            CurrentState = PartyTurnState.Planning;
+            BeginPlanningForCurrentMember();
+            Debug.Log("パーティの行動計画を開始しました。");
+        }
+
+        private void BeginPlanningForCurrentMember()
+        {
+            commandController.BeginPlanning(partyController.Members[planningMemberIndex], partyController.Members);
+        }
+
+        private void HandlePlannedActionSelected(PlannedAction plannedAction)
+        {
+            if (CurrentState != PartyTurnState.Planning || plannedAction.Actor != PlanningMember)
+            {
+                return;
+            }
+
+            plannedActions.Add(plannedAction);
+            planningMemberIndex++;
+
+            if (planningMemberIndex < partyController.Members.Count)
+            {
+                BeginPlanningForCurrentMember();
+                return;
+            }
+
+            CurrentState = PartyTurnState.Review;
+            commandController.EndPlanning();
+            Debug.Log("全員分の行動計画を確認中です。");
+        }
+
+        private void StartExecution()
+        {
+            if (CurrentState != PartyTurnState.Review)
+            {
+                return;
+            }
+
+            executingActionIndex = 0;
+            CurrentState = PartyTurnState.Executing;
+            BeginCurrentPlannedAction();
+        }
+
+        private void ResetPlanning()
+        {
+            if (CurrentState != PartyTurnState.Review)
+            {
+                return;
+            }
+
+            plannedActions.Clear();
+            planningMemberIndex = 0;
+            CurrentState = PartyTurnState.Planning;
+            BeginPlanningForCurrentMember();
+        }
+
+        private void BeginCurrentPlannedAction()
+        {
+            var plannedAction = plannedActions[executingActionIndex];
+            if (plannedAction.CommandType == CommandType.Action)
+            {
+                partyController.PrepareMemberForAction(plannedAction.Actor);
+            }
+
+            commandController.ExecutePlannedAction(plannedAction, HandlePlannedActionCompleted);
+        }
+
+        private void HandlePlannedActionCompleted(PlannedAction plannedAction)
+        {
+            if (CurrentState != PartyTurnState.Executing
+                || plannedAction != plannedActions[executingActionIndex])
+            {
+                return;
+            }
+
+            plannedAction.Actor.ConsumeTempoUpAction();
+            executingActionIndex++;
+
+            if (executingActionIndex < plannedActions.Count)
+            {
+                BeginCurrentPlannedAction();
+                return;
+            }
+
+            CurrentState = PartyTurnState.Completed;
+            Debug.Log("パーティ全員の予定行動が完了しました。");
+            turnController.EndPlayerTurn();
+        }
+
+        // 第5段階の計画状況・実行対象・テンポアップ残数を確認するための最小表示を行う。
+        private void OnGUI()
+        {
+            if (turnController == null || turnController.CurrentTurn != TurnSide.Player)
+            {
+                return;
+            }
+
+            GUI.Box(new Rect(12f, 78f, 260f, 146f), "パーティ");
+            GUI.Label(new Rect(22f, 101f, 240f, 18f), $"状態：{GetStateName(CurrentState)}");
+            GUI.Label(new Rect(22f, 119f, 240f, 18f), $"グリッド上：{partyController.ActiveGridMember.DisplayName}");
+
+            for (var index = 0; index < partyController.Members.Count; index++)
+            {
+                var member = partyController.Members[index];
+                var planText = index < plannedActions.Count
+                    ? plannedActions[index].GetDisplayText()
+                    : $"{member.DisplayName}：未決定";
+                var tempoText = $"テンポ：{member.RemainingTempoUpActions}";
+                GUI.Label(new Rect(22f, 137f + index * 18f, 158f, 18f), planText);
+                GUI.Label(new Rect(184f, 137f + index * 18f, 76f, 18f), tempoText);
+            }
+
+            if (CurrentState == PartyTurnState.Planning)
+            {
+                GUI.Label(new Rect(22f, 174f, 240f, 18f), $"Planning中：{PlanningMember.DisplayName}");
+                return;
+            }
+
+            if (CurrentState == PartyTurnState.Review)
+            {
+                GUI.Label(new Rect(22f, 174f, 240f, 18f), "計画を確認してください。");
+                if (GUI.Button(new Rect(22f, 194f, 112f, 20f), "やり直す"))
+                {
+                    ResetPlanning();
+                }
+
+                if (GUI.Button(new Rect(144f, 194f, 112f, 20f), "実行開始"))
+                {
+                    StartExecution();
+                }
+
+                return;
+            }
+
+            if (CurrentState == PartyTurnState.Executing)
+            {
+                GUI.Label(new Rect(22f, 194f, 240f, 18f), $"Execution中：{ExecutingMember.DisplayName}");
+            }
+        }
+
+        private static string GetStateName(PartyTurnState state)
+        {
+            return state switch
+            {
+                PartyTurnState.Planning => "Planning",
+                PartyTurnState.Review => "Review",
+                PartyTurnState.Executing => "Execution",
+                PartyTurnState.Completed => "Completed",
+                _ => state.ToString()
+            };
+        }
+    }
+}

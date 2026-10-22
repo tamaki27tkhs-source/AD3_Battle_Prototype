@@ -1,10 +1,11 @@
+using AD3.Battle.Party;
 using UnityEngine;
 
 namespace AD3.Battle.Command
 {
     /// <summary>
-    /// ADVANCE内の選択段階と、デネブの変身処理を管理する。
-    /// 他のアドバンスの能力や切り替えシステムは、このプロトタイプでは扱わない。
+    /// ADVANCEの実行時処理を管理する。
+    /// 第5段階では、Planningで保存済みの選択内容を受け取り、デネブ変身またはベガの支援を実行する。
     /// </summary>
     public sealed class AdvanceController
     {
@@ -12,77 +13,49 @@ namespace AD3.Battle.Command
         private static readonly AdvanceStatusData DenebAdvance = new AdvanceStatusData("はくちょう", "デネブ", "変身");
 
         /// <summary>
-        /// ADVANCE内で現在表示する選択段階を表す。
+        /// 指定メンバーの現在使用中ADVANCEを、共通UI表示用のデータとして取得する。
         /// </summary>
-        public enum SelectionStage
+        public AdvanceStatusData GetCurrentAdvanceStatus(PartyMember member)
         {
-            Root,
-            Cygnus
-        }
-
-        private DenebAdvanceState denebState;
-        private PlayerGridMovement playerGridMovement;
-
-        /// <summary>
-        /// 現在選択中のADVANCE階層を取得する。
-        /// </summary>
-        public SelectionStage CurrentStage { get; private set; }
-
-        /// <summary>
-        /// デネブが変身中かを取得する。
-        /// </summary>
-        public bool IsDenebTransformed => denebState.IsTransformed;
-
-        /// <summary>
-        /// 現在使用中のアドバンスを、共通UI表示用のデータとして取得する。
-        /// </summary>
-        public AdvanceStatusData CurrentAdvanceStatus => IsDenebTransformed ? DenebAdvance : NoActiveAdvance;
-
-        /// <summary>
-        /// デネブの状態と移動性能を反映する対象を設定する。
-        /// </summary>
-        public void Initialize(DenebAdvanceState state, PlayerGridMovement movement)
-        {
-            denebState = state;
-            playerGridMovement = movement;
+            return member.DenebState != null && member.DenebState.IsTransformed
+                ? DenebAdvance
+                : NoActiveAdvance;
         }
 
         /// <summary>
-        /// ADVANCE選択を開始し、最初の階層を表示する。
+        /// デネブへ変身し、変身後の移動間隔を対象メンバーへ反映する。
         /// </summary>
-        public void Execute(CommandData command)
+        public void TransformDeneb(PartyMember actor, CommandData command)
         {
-            command.BeginExecution();
-            CurrentStage = SelectionStage.Root;
-            Debug.Log("ADVANCEを選択中です。");
-        }
+            if (actor.DenebState == null)
+            {
+                Debug.LogWarning("デネブ状態を持たないメンバーに変身処理が要求されました。");
+                command.Finish();
+                return;
+            }
 
-        /// <summary>
-        /// はくちょうの選択階層へ進む。
-        /// </summary>
-        public void SelectCygnus()
-        {
-            CurrentStage = SelectionStage.Cygnus;
-        }
-
-        /// <summary>
-        /// デネブへ変身し、変身コマンドを完了する。
-        /// </summary>
-        public void TransformDeneb(CommandData command)
-        {
-            denebState.Transform();
-            playerGridMovement.SetMoveIntervalOverride(denebState.TransformedMoveInterval);
+            actor.DenebState.Transform();
+            actor.GridMovement.SetMoveIntervalOverride(actor.DenebState.TransformedMoveInterval);
             command.Finish();
             Debug.Log("デネブへ変身しました。");
         }
 
         /// <summary>
-        /// ADVANCE選択を取り消し、使用中のアドバンスを変えずにコマンド選択へ戻す準備をする。
+        /// ベガのテンポアップを対象メンバーへ適用する。
+        /// 残り行動数の消費は、PartyTurnControllerが対象の実際の行動完了時に行う。
         /// </summary>
-        public void CancelSelection(CommandData command)
+        public void ExecuteTempoUp(PartyMember target, CommandData command)
         {
+            if (target == null)
+            {
+                Debug.LogWarning("テンポアップの対象が指定されていません。");
+                command.Finish();
+                return;
+            }
+
+            target.ApplyTempoUp();
             command.Finish();
-            Debug.Log("ADVANCE選択を取り消しました。");
+            Debug.Log($"{target.DisplayName}へテンポアップを適用しました。");
         }
     }
 }

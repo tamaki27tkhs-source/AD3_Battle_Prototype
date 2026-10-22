@@ -1,15 +1,16 @@
+using AD3.Battle.Party;
 using UnityEngine;
 
 namespace AD3.Battle.Command
 {
     /// <summary>
     /// ACTION中の移動受付、接触時の確認用HIT、敵の検証用移動を管理する。
-    /// 敵の移動ルールはEnemyActionMovementへ委譲し、ACTION固有の開始・終了処理に集中させる。
+    /// 実行するパーティメンバーはExecution時に受け取り、Planning時にはグリッドへ影響を与えない。
     /// </summary>
     public sealed class ActionController
     {
-        private PlayerGridMovement playerGridMovement;
         private BattleUnit playerUnit;
+        private PlayerGridMovement playerGridMovement;
         private BattleUnit enemyUnit;
         private EnemyActionMovement enemyActionMovement;
         private DenebAdvanceState denebState;
@@ -20,22 +21,24 @@ namespace AD3.Battle.Command
         private float nextEnemyMoveTime;
 
         /// <summary>
-        /// ACTIONで利用するプレイヤー入力と、接触・敵移動の対象ユニットを設定する。
+        /// ACTIONで共通利用する敵ユニットを設定する。
+        /// プレイヤー側の対象は、実行する予定行動ごとに設定する。
         /// </summary>
-        public void Initialize(PlayerGridMovement movement, BattleUnit player, BattleUnit enemy, DenebAdvanceState state)
+        public void Initialize(BattleUnit enemy)
         {
-            playerGridMovement = movement;
-            playerUnit = player;
             enemyUnit = enemy;
-            denebState = state;
-            enemyActionMovement = new EnemyActionMovement(playerUnit, enemyUnit);
         }
 
         /// <summary>
-        /// ACTIONを開始し、プレイヤーのグリッド移動入力を受け付ける。
+        /// 指定メンバーのACTIONを開始し、グリッド移動入力を受け付ける。
         /// </summary>
-        public void Execute(CommandData command, float enemyMoveInterval)
+        public void Execute(CommandData command, PartyMember actor, float enemyMoveInterval)
         {
+            playerUnit = actor.BattleUnit;
+            playerGridMovement = actor.GridMovement;
+            denebState = actor.DenebState;
+            enemyActionMovement = new EnemyActionMovement(playerUnit, enemyUnit);
+
             command.BeginExecution();
             isActionActive = true;
             isTouchingEnemy = IsTouchingEnemy();
@@ -46,11 +49,11 @@ namespace AD3.Battle.Command
             playerGridMovement.SetInitialFacingTowards(enemyUnit.GridPosition);
             playerGridMovement.Moved += HandlePlayerMoved;
             playerGridMovement.SetMovementInputEnabled(true);
-            Debug.Log("ACTIONを開始しました。");
+            Debug.Log($"{actor.DisplayName}のACTIONを開始しました。");
         }
 
         /// <summary>
-        /// ACTIONを終了し、移動入力と移動成功の通知を停止する。
+        /// ACTIONを終了し、実行メンバーの移動入力と移動成功の通知を停止する。
         /// </summary>
         public void Finish(CommandData command)
         {
@@ -105,7 +108,7 @@ namespace AD3.Battle.Command
 
         private void TryStartDash()
         {
-            if (!denebState.IsDashAvailable || !Input.GetKeyDown(KeyCode.Return))
+            if (denebState == null || !denebState.IsDashAvailable || !Input.GetKeyDown(KeyCode.Return))
             {
                 return;
             }

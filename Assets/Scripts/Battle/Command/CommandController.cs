@@ -1,14 +1,21 @@
-using AD3.Battle.Turn;
+using System;
+using System.Collections.Generic;
+using AD3.Battle.Party;
 using UnityEngine;
 
 namespace AD3.Battle.Command
 {
     /// <summary>
-    /// プレイヤーターン中のコマンド選択、実行、完了通知を管理する。
-    /// 各コマンド固有の処理は対応するControllerへ委譲する。
+    /// 第5段階のコマンド選択と実行を分離して管理する。
+    /// PlanningではPlannedActionを通知し、Executionでは保存済みの行動を各Controllerへ委譲する。
     /// </summary>
     public sealed class CommandController : MonoBehaviour
     {
+        private const string TempoUpSkillName = "テンポアップ";
+        private const float CommandPanelWidth = 220f;
+        private const float CommandPanelMargin = 12f;
+        private const float CommandPanelPadding = 12f;
+
         [SerializeField, Min(0.01f)]
         private float enemyMoveInterval = 0.45f;
 
@@ -17,13 +24,37 @@ namespace AD3.Battle.Command
         private readonly GuardController guardController = new GuardController();
         private readonly ItemController itemController = new ItemController();
 
-        private TurnController turnController;
-        private PlayerGridMovement playerGridMovement;
-        private DenebAdvanceState denebState;
+        private PartyMember planningActor;
+        private IReadOnlyList<PartyMember> planningTargets;
+        private PlanningStage planningStage;
+        private PlannedAction executingAction;
+        private Action<PlannedAction> executionCompleted;
         private CommandData currentCommand;
 
+        private static float CommandPanelLeft => Screen.width - CommandPanelWidth - CommandPanelMargin;
+
+        private static float CommandPanelContentLeft => CommandPanelLeft + CommandPanelPadding;
+
         /// <summary>
-        /// 選択中のコマンドデータを取得する。選択前はnullになる。
+        /// Planning中のADVANCE選択段階を表す。
+        /// </summary>
+        private enum PlanningStage
+        {
+            None,
+            Command,
+            Advance,
+            Desire,
+            Skill,
+            Target
+        }
+
+        /// <summary>
+        /// Planningで1人分の行動が確定した時に通知する。
+        /// </summary>
+        public event Action<PlannedAction> PlannedActionSelected;
+
+        /// <summary>
+        /// Execution中のコマンドデータを取得する。Planning中とReview中はnullになる。
         /// </summary>
         public CommandData CurrentCommand => currentCommand;
 
@@ -34,67 +65,55 @@ namespace AD3.Battle.Command
         public float EnemyMoveInterval => enemyMoveInterval;
 
         /// <summary>
-        /// コマンド完了を通知するターン管理と、ACTIONで利用するユニット参照を設定する。
+        /// ACTIONで共通利用する敵ユニットを設定する。
         /// </summary>
-        public void Initialize(
-            TurnController controller,
-            PlayerGridMovement movement,
-            BattleUnit playerUnit,
-            BattleUnit enemyUnit,
-            DenebAdvanceState state)
+        public void Initialize(BattleUnit enemyUnit)
         {
-            turnController = controller;
-            playerGridMovement = movement;
-            denebState = state;
-            actionController.Initialize(movement, playerUnit, enemyUnit, state);
-            advanceController.Initialize(state, movement);
+            actionController.Initialize(enemyUnit);
         }
 
         /// <summary>
-        /// 新しいプレイヤーターンでコマンド選択を受け付ける状態に戻す。
-        /// コマンド選択中はグリッド移動を受け付けない。
+        /// 指定メンバーのPlanningを開始する。
+        /// この時点ではユニットの交代やコマンド効果を発生させない。
         /// </summary>
-        public void BeginSelection()
+        public void BeginPlanning(PartyMember actor, IReadOnlyList<PartyMember> targets)
         {
+            planningActor = actor;
+            planningTargets = targets;
+            planningStage = PlanningStage.Command;
             currentCommand = null;
-            SetMovementInputEnabled(false);
+            planningActor.GridMovement.SetMovementInputEnabled(false);
         }
 
         /// <summary>
-        /// コマンド選択中は常にプレイヤーのグリッド移動入力を停止する。
-        /// ACTION中の入力許可はActionControllerが管理する。
+        /// Reviewへ移るために、Planning用の一時参照を解除する。
         /// </summary>
-        public void SetMovementInputEnabled(bool isEnabled)
+        public void EndPlanning()
         {
-            playerGridMovement.SetMovementInputEnabled(isEnabled);
+            planningActor = null;
+            planningTargets = null;
+            planningStage = PlanningStage.None;
         }
 
-        private void Update()
+        /// <summary>
+        /// Reviewで確定済みの予定行動を実行する。
+        /// 終了時の通知先はPartyTurnControllerが設定する。
+        /// </summary>
+        public void ExecutePlannedAction(PlannedAction plannedAction, Action<PlannedAction> onCompleted)
         {
-            actionController.UpdateAction(enemyMoveInterval);
-        }
+            executingAction = plannedAction;
+            executionCompleted = onCompleted;
+            currentCommand = new CommandData(plannedAction.CommandType);
 
-        private void SelectCommand(CommandType type)
-        {
-            if (currentCommand != null)
-            {
-                return;
-            }
-
-            currentCommand = new CommandData(type);
-            Debug.Log($"{GetCommandName(type)}は選択待ちです。");
-            ExecuteCurrentCommand();
-        }
-
-        private void ExecuteCurrentCommand()
-        {
-            switch (currentCommand.Type)
+            switch (plannedAction.CommandType)
             {
                 case CommandType.Action:
-                    actionController.Execute(currentCommand, enemyMoveInterval);
+                    plannedAction.Actor.GridMovement.SetMoveIntervalMultiplier(
+                        plannedAction.Actor.TempoUpMoveIntervalMultiplier);
+                    actionController.Execute(currentCommand, plannedAction.Actor, enemyMoveInterval);
                     break;
                 case CommandType.Advance:
-                    advanceController.Execute(currentCommand);
+                    ExecuteAdvance(plannedAction);
                     break;
                 case CommandType.Guard:
                     guardController.Execute(currentCommand);
@@ -102,6 +121,29 @@ namespace AD3.Battle.Command
                 case CommandType.Item:
                     itemController.Execute(currentCommand);
                     break;
+            }
+        }
+
+        private void ExecuteAdvance(PlannedAction plannedAction)
+        {
+            currentCommand.BeginExecution();
+
+            if (plannedAction.SkillName == TempoUpSkillName)
+            {
+                advanceController.ExecuteTempoUp(plannedAction.Target, currentCommand);
+            }
+            else if (plannedAction.Actor.DenebState != null)
+            {
+                advanceController.TransformDeneb(plannedAction.Actor, currentCommand);
+            }
+            else
+            {
+                currentCommand.Finish();
+            }
+
+            if (currentCommand.State == CommandState.Finished)
+            {
+                NotifyExecutionCompleted();
             }
         }
 
@@ -117,127 +159,239 @@ namespace AD3.Battle.Command
                 case CommandType.Action:
                     actionController.Finish(currentCommand);
                     break;
-                case CommandType.Advance:
-                    return;
                 case CommandType.Guard:
                     guardController.Finish(currentCommand);
                     break;
                 case CommandType.Item:
                     itemController.Finish(currentCommand);
                     break;
+                case CommandType.Advance:
+                    return;
             }
 
             if (currentCommand.State == CommandState.Finished)
             {
-                turnController.EndPlayerTurn();
+                NotifyExecutionCompleted();
             }
         }
 
-        // プロトタイプの選択・状態・突進可否を確認するための最小限の表示を行う。
+        private void NotifyExecutionCompleted()
+        {
+            var completedAction = executingAction;
+            var onCompleted = executionCompleted;
+
+            if (completedAction.CommandType == CommandType.Action)
+            {
+                completedAction.Actor.GridMovement.SetMoveIntervalMultiplier(1f);
+            }
+
+            currentCommand = null;
+            executingAction = null;
+            executionCompleted = null;
+            onCompleted?.Invoke(completedAction);
+        }
+
+        private void Update()
+        {
+            actionController.UpdateAction(enemyMoveInterval);
+        }
+
+        private void SelectBasicCommand(CommandType type)
+        {
+            SubmitPlannedAction(new PlannedAction(planningActor, type));
+        }
+
+        private void SubmitDenebTransformation()
+        {
+            SubmitPlannedAction(new PlannedAction(
+                planningActor,
+                CommandType.Advance,
+                planningActor.AdvanceName,
+                planningActor.DesireName,
+                null,
+                null));
+        }
+
+        private void SubmitTempoUp(PartyMember target)
+        {
+            SubmitPlannedAction(new PlannedAction(
+                planningActor,
+                CommandType.Advance,
+                planningActor.AdvanceName,
+                planningActor.DesireName,
+                planningActor.SupportSkillName,
+                target));
+        }
+
+        private void SubmitPlannedAction(PlannedAction plannedAction)
+        {
+            planningStage = PlanningStage.None;
+            PlannedActionSelected?.Invoke(plannedAction);
+        }
+
+        // PlanningとExecutionの内容を確認するための最小限のUIを表示する。
         private void OnGUI()
         {
-            if (turnController == null || turnController.CurrentTurn != TurnSide.Player)
+            if (planningActor != null)
             {
+                DrawPlanning();
                 return;
             }
 
-            GUI.Box(new Rect(16f, 104f, 250f, 210f), "コマンド確認");
-
-            if (currentCommand == null)
+            if (currentCommand != null && executingAction != null)
             {
-                GUI.Label(new Rect(30f, 128f, 220f, 20f), "状態：Waiting");
-                GUI.Label(new Rect(30f, 150f, 220f, 20f), advanceController.CurrentAdvanceStatus.DisplayText);
-                DrawCommandButtons();
-                return;
-            }
-
-            GUI.Label(new Rect(30f, 132f, 220f, 24f), $"選択：{GetCommandName(currentCommand.Type)}");
-            GUI.Label(new Rect(30f, 156f, 220f, 24f), $"状態：{currentCommand.State}");
-
-            if (currentCommand.Type == CommandType.Advance)
-            {
-                DrawAdvanceSelection();
-                return;
-            }
-
-            if (currentCommand.Type == CommandType.Action && denebState.IsTransformed)
-            {
-                GUI.Label(new Rect(30f, 180f, 220f, 20f), GetDashStatusText());
-            }
-
-            if (currentCommand.State == CommandState.Executing
-                && GUI.Button(new Rect(30f, 218f, 220f, 24f), "コマンド処理を終了"))
-            {
-                FinishCurrentCommand();
+                DrawExecution();
             }
         }
 
-        private void DrawCommandButtons()
+        private void DrawPlanning()
         {
-            if (GUI.Button(new Rect(30f, 178f, 105f, 24f), "ADVANCE"))
+            GUI.Box(new Rect(CommandPanelLeft, 12f, CommandPanelWidth, 208f), "コマンド計画");
+            GUI.Label(new Rect(CommandPanelContentLeft, 36f, 196f, 18f), $"Planning中：{planningActor.DisplayName}");
+
+            switch (planningStage)
             {
-                SelectCommand(CommandType.Advance);
+                case PlanningStage.Command:
+                    DrawBasicCommandSelection();
+                    break;
+                case PlanningStage.Advance:
+                    DrawAdvanceSelection();
+                    break;
+                case PlanningStage.Desire:
+                    DrawDesireSelection();
+                    break;
+                case PlanningStage.Skill:
+                    DrawSkillSelection();
+                    break;
+                case PlanningStage.Target:
+                    DrawTargetSelection();
+                    break;
+            }
+        }
+
+        private void DrawBasicCommandSelection()
+        {
+            GUI.Label(new Rect(CommandPanelContentLeft, 57f, 196f, 18f), "コマンドを選択");
+
+            if (GUI.Button(new Rect(CommandPanelContentLeft, 80f, 93f, 22f), "ADVANCE"))
+            {
+                planningStage = PlanningStage.Advance;
             }
 
-            if (GUI.Button(new Rect(145f, 178f, 105f, 24f), "ACTION"))
+            if (GUI.Button(new Rect(CommandPanelContentLeft + 103f, 80f, 93f, 22f), "ACTION"))
             {
-                SelectCommand(CommandType.Action);
+                SelectBasicCommand(CommandType.Action);
             }
 
-            if (GUI.Button(new Rect(30f, 212f, 105f, 24f), "GUARD"))
+            if (GUI.Button(new Rect(CommandPanelContentLeft, 110f, 93f, 22f), "GUARD"))
             {
-                SelectCommand(CommandType.Guard);
+                SelectBasicCommand(CommandType.Guard);
             }
 
-            if (GUI.Button(new Rect(145f, 212f, 105f, 24f), "ITEM"))
+            if (GUI.Button(new Rect(CommandPanelContentLeft + 103f, 110f, 93f, 22f), "ITEM"))
             {
-                SelectCommand(CommandType.Item);
+                SelectBasicCommand(CommandType.Item);
             }
         }
 
         private void DrawAdvanceSelection()
         {
-            if (advanceController.CurrentStage == AdvanceController.SelectionStage.Root)
+            GUI.Label(new Rect(CommandPanelContentLeft, 57f, 196f, 18f), "ADVANCEを選択");
+            if (GUI.Button(new Rect(CommandPanelContentLeft, 80f, 196f, 22f), planningActor.AdvanceName))
             {
-                GUI.Label(new Rect(30f, 180f, 220f, 20f), "ADVANCEを選択");
-                if (GUI.Button(new Rect(30f, 208f, 220f, 24f), "はくちょう"))
+                planningStage = PlanningStage.Desire;
+            }
+
+            DrawBackToCommandButton();
+        }
+
+        private void DrawDesireSelection()
+        {
+            GUI.Label(new Rect(CommandPanelContentLeft, 57f, 196f, 18f), $"{planningActor.AdvanceName}：DESIREを選択");
+            if (GUI.Button(new Rect(CommandPanelContentLeft, 80f, 196f, 22f), planningActor.DesireName))
+            {
+                planningStage = PlanningStage.Skill;
+            }
+
+            DrawBackToCommandButton();
+        }
+
+        private void DrawSkillSelection()
+        {
+            if (planningActor.DenebState != null)
+            {
+                if (planningActor.DenebState.IsTransformed)
                 {
-                    advanceController.SelectCygnus();
+                    GUI.Label(new Rect(CommandPanelContentLeft, 57f, 196f, 18f), "デネブ：変身中");
+                    DrawBackToCommandButton();
+                    return;
                 }
 
+                GUI.Label(new Rect(CommandPanelContentLeft, 57f, 196f, 18f), "デネブ：変身を計画");
+                if (GUI.Button(new Rect(CommandPanelContentLeft, 80f, 196f, 22f), "変身"))
+                {
+                    SubmitDenebTransformation();
+                }
+
+                DrawBackToCommandButton();
                 return;
             }
 
-            GUI.Label(new Rect(30f, 180f, 220f, 20f), "はくちょう");
-
-            if (!advanceController.IsDenebTransformed)
+            GUI.Label(new Rect(CommandPanelContentLeft, 57f, 196f, 18f), "SKILLを選択");
+            if (GUI.Button(new Rect(CommandPanelContentLeft, 80f, 196f, 22f), planningActor.SupportSkillName))
             {
-                if (GUI.Button(new Rect(30f, 208f, 220f, 24f), "デネブ"))
+                planningStage = PlanningStage.Target;
+            }
+
+            DrawBackToCommandButton();
+        }
+
+        private void DrawTargetSelection()
+        {
+            GUI.Label(new Rect(CommandPanelContentLeft, 57f, 196f, 18f), "テンポアップの対象を選択");
+            for (var index = 0; index < planningTargets.Count; index++)
+            {
+                var target = planningTargets[index];
+                if (GUI.Button(new Rect(CommandPanelContentLeft, 80f + index * 28f, 196f, 22f), target.DisplayName))
                 {
-                    advanceController.TransformDeneb(currentCommand);
-                    turnController.EndPlayerTurn();
+                    SubmitTempoUp(target);
                 }
-
-                return;
             }
 
-            GUI.Label(new Rect(30f, 208f, 220f, 20f), "デネブ：変身中");
-            if (GUI.Button(new Rect(30f, 234f, 220f, 24f), "戻る"))
+            DrawBackToCommandButton();
+        }
+
+        private void DrawBackToCommandButton()
+        {
+            if (GUI.Button(new Rect(CommandPanelContentLeft, 170f, 196f, 20f), "コマンド選択へ戻る"))
             {
-                advanceController.CancelSelection(currentCommand);
-                BeginSelection();
+                planningStage = PlanningStage.Command;
             }
         }
 
-        private static string GetCommandName(CommandType type)
+        private void DrawExecution()
         {
-            return type.ToString().ToUpperInvariant();
+            GUI.Box(new Rect(CommandPanelLeft, 12f, CommandPanelWidth, 150f), "コマンド実行");
+            GUI.Label(new Rect(CommandPanelContentLeft, 36f, 196f, 18f), executingAction.GetDisplayText());
+            GUI.Label(new Rect(CommandPanelContentLeft, 56f, 196f, 18f), $"状態：{currentCommand.State}");
+
+            if (currentCommand.Type == CommandType.Action && executingAction.Actor.DenebState != null
+                && executingAction.Actor.DenebState.IsTransformed)
+            {
+                GUI.Label(new Rect(CommandPanelContentLeft, 76f, 196f, 18f), GetDashStatusText(executingAction.Actor.DenebState));
+            }
+
+            if (currentCommand.State == CommandState.Executing
+                && GUI.Button(new Rect(CommandPanelContentLeft, 108f, 196f, 22f), "コマンド処理を終了"))
+            {
+                FinishCurrentCommand();
+            }
         }
 
-        private string GetDashStatusText()
+        private static string GetDashStatusText(DenebAdvanceState state)
         {
-            var statusText = $"突進：{denebState.CurrentDashCharges} / {denebState.MaxDashCharges}";
-            return denebState.IsDashRecharging ? $"{statusText}（回復中）" : statusText;
+            var statusText = $"突進：{state.CurrentDashCharges} / {state.MaxDashCharges}";
+            return state.IsDashRecharging ? $"{statusText}（回復中）" : statusText;
         }
     }
 }

@@ -1,4 +1,5 @@
 using AD3.Battle.Command;
+using AD3.Battle.Party;
 using AD3.Battle.Turn;
 using UnityEngine;
 
@@ -22,23 +23,45 @@ namespace AD3.Battle
             var grid = battleRoot.AddComponent<BattleGrid>();
             grid.BuildVisuals();
 
-            var player = CreateUnit("Player", grid, new GridCoordinate(0, 0), new Color(0.22f, 0.72f, 1f, 1f), true);
+            var michael = CreateUnit("Michael", grid, new GridCoordinate(0, 0), new Color(0.22f, 0.72f, 1f, 1f), true);
+            var raphael = CreateUnit("Raphael", grid, new GridCoordinate(0, 0), new Color(0.72f, 0.42f, 1f, 1f), true);
             var enemy = CreateUnit("Enemy", grid, new GridCoordinate(4, 4), new Color(1f, 0.31f, 0.31f, 1f), false);
-            var denebState = battleRoot.AddComponent<DenebAdvanceState>();
+            var denebState = michael.AddComponent<DenebAdvanceState>();
 
-            // ターン進行とコマンド選択を相互に接続し、プレイヤーターンから選択を開始できるようにする。
+            var michaelMember = michael.AddComponent<PartyMember>();
+            michaelMember.Initialize(
+                "ミカエル",
+                "はくちょう座",
+                "デネブ",
+                null,
+                michael.GetComponent<BattleUnit>(),
+                michael.GetComponent<PlayerGridMovement>(),
+                denebState);
+
+            var raphaelMember = raphael.AddComponent<PartyMember>();
+            raphaelMember.Initialize(
+                "ラファエル",
+                "こと座",
+                "ベガ",
+                "テンポアップ",
+                raphael.GetComponent<BattleUnit>(),
+                raphael.GetComponent<PlayerGridMovement>(),
+                null);
+
+            // 第5段階の検証用として、編成順はラファエル、ミカエル、初期グリッドメンバーはミカエルに設定する。
+            var partyController = battleRoot.AddComponent<PartyController>();
+            partyController.Initialize(new[] { raphaelMember, michaelMember }, michaelMember);
+
+            // 陣営ターン、パーティ進行、コマンド選択を接続し、Planningから開始できるようにする。
             var commandController = battleRoot.AddComponent<CommandController>();
             var turnController = battleRoot.AddComponent<TurnController>();
-            commandController.Initialize(
-                turnController,
-                player.GetComponent<PlayerGridMovement>(),
-                player.GetComponent<BattleUnit>(),
-                enemy.GetComponent<BattleUnit>(),
-                denebState);
-            turnController.Initialize(commandController);
+            var partyTurnController = battleRoot.AddComponent<PartyTurnController>();
+            commandController.Initialize(enemy.GetComponent<BattleUnit>());
+            partyTurnController.Initialize(turnController, partyController, commandController);
+            turnController.Initialize(partyTurnController);
         }
 
-        private static GameObject CreateUnit(string unitName, BattleGrid grid, GridCoordinate startPosition, Color color, bool isPlayer)
+        private static GameObject CreateUnit(string unitName, BattleGrid grid, GridCoordinate startPosition, Color color, bool isControllable)
         {
             var unit = new GameObject(unitName);
             var renderer = unit.AddComponent<SpriteRenderer>();
@@ -50,7 +73,7 @@ namespace AD3.Battle
             var battleUnit = unit.AddComponent<BattleUnit>();
             battleUnit.PlaceOnGrid(grid, startPosition);
 
-            if (isPlayer)
+            if (isControllable)
             {
                 unit.AddComponent<PlayerGridMovement>();
                 CreateDirectionIndicator(unit.transform);

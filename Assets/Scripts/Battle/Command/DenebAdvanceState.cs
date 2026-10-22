@@ -9,7 +9,7 @@ namespace AD3.Battle.Command
     public sealed class DenebAdvanceState : MonoBehaviour
     {
         [SerializeField, Min(0.01f)]
-        private float transformedMoveInterval = 0.15f;
+        private float transformedMoveInterval = 0.24f;
 
         [SerializeField, Min(1)]
         private int dashDistance = 3;

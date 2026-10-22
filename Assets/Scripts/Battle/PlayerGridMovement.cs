@@ -17,6 +17,7 @@ namespace AD3.Battle
         private bool isMovementInputEnabled;
         private float nextMoveTime;
         private float moveIntervalOverride = -1f;
+        private float moveIntervalMultiplier = 1f;
         private GridCoordinate facingDirection = new GridCoordinate(1, 0);
         private bool hasFacingDirection;
 
@@ -76,6 +77,15 @@ namespace AD3.Battle
         public void ClearMoveIntervalOverride()
         {
             moveIntervalOverride = -1f;
+        }
+
+        /// <summary>
+        /// ACTION中の移動間隔へ一時的な倍率を設定する。
+        /// 第5段階ではテンポアップのように、既存のデネブ移動間隔と併用する効果に使用する。
+        /// </summary>
+        public void SetMoveIntervalMultiplier(float multiplier)
+        {
+            moveIntervalMultiplier = Mathf.Max(0.01f, multiplier);
         }
 
         /// <summary>
@@ -152,7 +162,8 @@ namespace AD3.Battle
 
         private float GetCurrentMoveInterval()
         {
-            return moveIntervalOverride > 0f ? moveIntervalOverride : moveInterval;
+            var baseInterval = moveIntervalOverride > 0f ? moveIntervalOverride : moveInterval;
+            return baseInterval * moveIntervalMultiplier;
         }
 
         private void SetFacingDirection(GridCoordinate direction)

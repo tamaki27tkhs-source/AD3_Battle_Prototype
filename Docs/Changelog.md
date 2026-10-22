@@ -4,6 +4,15 @@
 
 ## 2026/10/22
 
+### 第5段階（Phase 5）：改善・プレイテスト完了
+
+- 2人パーティのParty Action Planning、Planning → Review → Execution、全員の行動終了後のみEnemy Turnへ移る進行の確認を完了
+- ACTION交代・座標引継ぎと、ラファエルの盤外支援（ベガ／テンポアップ）、デネブとの併用を確認
+- 未変身からのデネブ変身後、そのままACTIONへ移行し、1回のPlannedActionとして完了するよう改善
+- コマンド・ADVANCE・DESIRE・SKILLの選択情報パネルを追加
+- Phase 5簡易UIの配置と、行動順・予定行動・状態表示を調整
+- 改善後のUnityプレイテストを開発者が完了し、Phase 5を完了としてDocsを同期
+
 ### 第5段階（Phase 5）：基本プロトタイプ・初回プレイテスト
 
 - 2人パーティによるParty Action Planningを実装

@@ -1,3 +1,5 @@
+using AD3.Battle.Command;
+using AD3.Battle.Party;
 using UnityEngine;
 
 namespace AD3.Battle.Turn
@@ -10,6 +12,15 @@ namespace AD3.Battle.Turn
     {
         private TurnData turnData = new TurnData(TurnSide.Player);
         private PartyTurnController partyTurnController;
+        private PartyController partyController;
+        private CommandController commandController;
+
+        // 行動前の通知を読むための検証用待ち時間。ACTION自体の制限時間ではない。
+        [SerializeField, Min(0f)]
+        private float enemyActionNoticeDuration = 0.8f;
+
+        private bool isEnemyActionPending;
+        private float enemyActionStartTime;
 
         /// <summary>
         /// 現在進行中のターンを取得する。
@@ -17,11 +28,13 @@ namespace AD3.Battle.Turn
         public TurnSide CurrentTurn => turnData.CurrentTurn;
 
         /// <summary>
-        /// プレイヤー陣営ターン全体を管理するコントローラーを設定する。
+        /// 味方の行動計画と、敵ターンに使うグリッドメンバー・コマンド実行を接続する。
         /// </summary>
-        public void Initialize(PartyTurnController controller)
+        public void Initialize(PartyTurnController controller, PartyController party, CommandController commands)
         {
             partyTurnController = controller;
+            partyController = party;
+            commandController = commands;
         }
 
         private void Start()
@@ -44,6 +57,8 @@ namespace AD3.Battle.Turn
 
         private void BeginPlayerTurn()
         {
+            isEnemyActionPending = false;
+            enemyActionStartTime = 0f;
             turnData.SetCurrentTurn(TurnSide.Player);
             partyTurnController.BeginPlayerTurn();
             Debug.Log("プレイヤー陣営ターンを開始しました。");
@@ -52,10 +67,25 @@ namespace AD3.Battle.Turn
         private void BeginEnemyTurn()
         {
             turnData.SetCurrentTurn(TurnSide.Enemy);
+            isEnemyActionPending = true;
+            enemyActionStartTime = Time.time + enemyActionNoticeDuration;
             Debug.Log("敵ターンを開始しました。");
+            Debug.Log("敵のACTION！");
         }
 
-        // 敵AIが未実装のため、確認用UIから敵ターンを終了して次のプレイヤーターンへ進める。
+        private void Update()
+        {
+            if (!isEnemyActionPending || Time.time < enemyActionStartTime)
+            {
+                return;
+            }
+
+            isEnemyActionPending = false;
+            // 交代やPlannedActionを作らず、最後にACTIONしたグリッド上メンバーをそのまま操作対象にする。
+            commandController.ExecuteEnemyAction(partyController.ActiveGridMember, EndEnemyTurn);
+        }
+
+        // Enemy ACTIONも既存の「コマンド処理を終了」でFinishedとなった後、次の味方計画へ戻る。
         private void EndEnemyTurn()
         {
             if (CurrentTurn != TurnSide.Enemy)
@@ -66,7 +96,7 @@ namespace AD3.Battle.Turn
             BeginPlayerTurn();
         }
 
-        // コマンド選択UIと独立して、現在のターンと敵ターン終了操作を確認できるようにする。
+        // 行動通知は確認入力を要求せず、通知終了後にEnemy ACTIONを自動開始する。
         private void OnGUI()
         {
             var turnName = CurrentTurn == TurnSide.Player ? "プレイヤー陣営ターン" : "敵ターン";
@@ -74,9 +104,10 @@ namespace AD3.Battle.Turn
             GUI.Box(new Rect(12f, 12f, 260f, 58f), "ターン");
             GUI.Label(new Rect(22f, 34f, 240f, 18f), $"現在：{turnName}");
 
-            if (CurrentTurn == TurnSide.Enemy && GUI.Button(new Rect(22f, 51f, 240f, 18f), "敵ターンを終了"))
+            if (isEnemyActionPending)
             {
-                EndEnemyTurn();
+                GUI.Box(new Rect(12f, 78f, 260f, 48f), "行動通知");
+                GUI.Label(new Rect(22f, 100f, 240f, 18f), "敵のACTION！");
             }
         }
     }

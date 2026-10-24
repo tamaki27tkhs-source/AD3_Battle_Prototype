@@ -31,6 +31,9 @@ namespace AD3.Battle.Command
         private Action<PlannedAction> executionCompleted;
         private CommandData currentCommand;
         private bool isActionRunning;
+        private bool isEnemyActionRunning;
+        private PartyMember actionActor;
+        private Action enemyActionCompleted;
         private string hoveredSelectionInfo;
         private string focusedSelectionInfo;
         private string lastSelectionInfo;
@@ -60,7 +63,7 @@ namespace AD3.Battle.Command
         public event Action<PlannedAction> PlannedActionSelected;
 
         /// <summary>
-        /// Execution中のコマンドデータを取得する。Planning中とReview中はnullになる。
+        /// 味方のExecutionまたはEnemy ACTIONのコマンドデータを取得する。Planning中とReview中はnullになる。
         /// </summary>
         public CommandData CurrentCommand => currentCommand;
 
@@ -129,12 +132,34 @@ namespace AD3.Battle.Command
             }
         }
 
+        /// <summary>
+        /// Enemy ACTIONを開始する。味方の予定行動は作成せず、完了をTurnControllerへ返す。
+        /// </summary>
+        public void ExecuteEnemyAction(PartyMember target, Action onCompleted)
+        {
+            executingAction = null;
+            executionCompleted = null;
+            enemyActionCompleted = onCompleted;
+            currentCommand = new CommandData(CommandType.Action);
+            BeginAction(target, true);
+        }
+
         // デネブ変身後も同じPlannedAction内でACTIONを続け、終了時だけ完了通知を送る。
-        private void BeginAction(PartyMember actor)
+        // Enemy ACTIONでも同じ入力・速度設定を使うが、味方の予定行動完了には数えない。
+        private void BeginAction(PartyMember actor, bool enemyAction = false)
         {
             isActionRunning = true;
+            isEnemyActionRunning = enemyAction;
+            actionActor = actor;
             actor.GridMovement.SetMoveIntervalMultiplier(actor.TempoUpMoveIntervalMultiplier);
-            actionController.Execute(currentCommand, actor, enemyMoveInterval);
+            if (isEnemyActionRunning)
+            {
+                actionController.ExecuteEnemy(currentCommand, actor, enemyMoveInterval);
+            }
+            else
+            {
+                actionController.Execute(currentCommand, actor, enemyMoveInterval);
+            }
         }
 
         private void ExecuteAdvance(PlannedAction plannedAction)
@@ -198,22 +223,32 @@ namespace AD3.Battle.Command
         {
             var completedAction = executingAction;
             var onCompleted = executionCompleted;
+            var onEnemyCompleted = enemyActionCompleted;
 
             if (isActionRunning)
             {
-                completedAction.Actor.GridMovement.SetMoveIntervalMultiplier(1f);
+                actionActor.GridMovement.SetMoveIntervalMultiplier(1f);
             }
 
             currentCommand = null;
             executingAction = null;
             executionCompleted = null;
+            enemyActionCompleted = null;
+            actionActor = null;
             isActionRunning = false;
+            isEnemyActionRunning = false;
             onCompleted?.Invoke(completedAction);
+            onEnemyCompleted?.Invoke();
         }
 
         private void Update()
         {
             actionController.UpdateAction(enemyMoveInterval);
+        }
+
+        private void LateUpdate()
+        {
+            actionController.UpdateAttackRange();
         }
 
         private void SelectBasicCommand(CommandType type)
@@ -258,7 +293,7 @@ namespace AD3.Battle.Command
                 return;
             }
 
-            if (currentCommand != null && executingAction != null)
+            if (currentCommand != null && (executingAction != null || isEnemyActionRunning))
             {
                 DrawExecution();
             }
@@ -521,9 +556,12 @@ namespace AD3.Battle.Command
 
         private void DrawExecution()
         {
-            GUI.Box(new Rect(CommandPanelLeft, 12f, CommandPanelWidth, 190f), "コマンド実行");
-            var actionText = executingAction.GetDisplayText();
-            if (isActionRunning && executingAction.CommandType == CommandType.Advance)
+            GUI.Box(new Rect(CommandPanelLeft, 12f, CommandPanelWidth, 190f),
+                isEnemyActionRunning ? "Enemy ACTION" : "コマンド実行");
+            var actionText = isEnemyActionRunning
+                ? $"敵が追跡中\n操作：{actionActor.DisplayName}（WASD）"
+                : executingAction.GetDisplayText();
+            if (!isEnemyActionRunning && isActionRunning && executingAction.CommandType == CommandType.Advance)
             {
                 actionText += " → ACTION中";
             }
@@ -532,7 +570,7 @@ namespace AD3.Battle.Command
                 new GUIStyle(GUI.skin.label) { wordWrap = true });
             GUI.Label(new Rect(CommandPanelContentLeft, 97f, 196f, 18f), $"状態：{currentCommand.State}");
 
-            if (isActionRunning && executingAction.Actor.DenebState != null
+            if (!isEnemyActionRunning && isActionRunning && executingAction.Actor.DenebState != null
                 && executingAction.Actor.DenebState.IsTransformed)
             {
                 GUI.Label(new Rect(CommandPanelContentLeft, 118f, 196f, 18f), GetDashStatusText(executingAction.Actor.DenebState));

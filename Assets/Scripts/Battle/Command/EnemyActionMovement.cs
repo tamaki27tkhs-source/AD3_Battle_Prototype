@@ -4,7 +4,7 @@ using UnityEngine;
 namespace AD3.Battle.Command
 {
     /// <summary>
-    /// ACTION検証中の敵の逃走移動を担当する。
+    /// Player ACTION中の逃走先と、Enemy ACTION中の追跡先を選ぶ。
     /// 移動タイミングを持たず、敵がどこへ移動するかだけを決定する。
     /// </summary>
     public sealed class EnemyActionMovement
@@ -38,6 +38,38 @@ namespace AD3.Battle.Command
 
             MoveAwayFromPlayer();
             normalMoveCount++;
+        }
+
+        /// <summary>
+        /// Enemy ACTIONでは味方セルも候補に含め、最短のマンハッタン距離になる隣接セルへ進む。
+        /// 逃走用のランダム行動サイクルは追跡には使用しない。
+        /// </summary>
+        public void MoveTowardsPlayer()
+        {
+            var candidates = GetAdjacentPositions(true);
+            if (candidates.Count == 0)
+            {
+                return;
+            }
+
+            var nearestCandidates = new List<GridCoordinate>();
+            var nearestDistance = int.MaxValue;
+            foreach (var candidate in candidates)
+            {
+                var distance = GetManhattanDistance(candidate, playerUnit.GridPosition);
+                if (distance < nearestDistance)
+                {
+                    nearestDistance = distance;
+                    nearestCandidates.Clear();
+                    nearestCandidates.Add(candidate);
+                }
+                else if (distance == nearestDistance)
+                {
+                    nearestCandidates.Add(candidate);
+                }
+            }
+
+            enemyUnit.TryMoveTo(nearestCandidates[Random.Range(0, nearestCandidates.Count)]);
         }
 
         private void MoveAwayFromPlayer()
@@ -80,7 +112,7 @@ namespace AD3.Battle.Command
             enemyUnit.TryMoveTo(candidates[Random.Range(0, candidates.Count)]);
         }
 
-        private List<GridCoordinate> GetAdjacentPositions()
+        private List<GridCoordinate> GetAdjacentPositions(bool includePlayerCell = false)
         {
             var candidates = new List<GridCoordinate>();
             var grid = enemyUnit.Grid;
@@ -101,8 +133,8 @@ namespace AD3.Battle.Command
                     continue;
                 }
 
-                // 敵側の移動による接触を発生させないため、プレイヤーの現在セルは常に候補外にする。
-                if (candidate.Equals(playerUnit.GridPosition))
+                // Player ACTIONの逃走では接触を避け、Enemy ACTIONの追跡では接触を許可する。
+                if (!includePlayerCell && candidate.Equals(playerUnit.GridPosition))
                 {
                     continue;
                 }

@@ -58,7 +58,7 @@ namespace AD3.Battle
             var partyTurnController = battleRoot.AddComponent<PartyTurnController>();
             commandController.Initialize(enemy.GetComponent<BattleUnit>());
             partyTurnController.Initialize(turnController, partyController, commandController);
-            turnController.Initialize(partyTurnController);
+            turnController.Initialize(partyTurnController, partyController, commandController);
         }
 
         private static GameObject CreateUnit(string unitName, BattleGrid grid, GridCoordinate startPosition, Color color, bool isControllable)

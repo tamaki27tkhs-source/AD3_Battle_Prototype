@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 // バトル関連のクラスをまとめる名前空間。
@@ -19,6 +20,12 @@ namespace AD3.Battle
         [SerializeField] private Color cellColor = new Color(0.22f, 0.31f, 0.42f, 1f);
         [SerializeField] private Color alternateCellColor = new Color(0.28f, 0.39f, 0.51f, 1f);
 
+        // 攻撃の発生側を区別する検証用の色。Enemy側の範囲攻撃自体はまだ実装しない。
+        [SerializeField] private Color allyAttackRangeColor = new Color(0.25f, 0.9f, 1f, 1f);
+        [SerializeField] private Color enemyAttackRangeColor = new Color(1f, 0.25f, 0.25f, 1f);
+
+        private SpriteRenderer[,] cellRenderers;
+
         /// <summary>
         /// グリッドの横方向のセル数を取得する。
         /// </summary>
@@ -35,6 +42,7 @@ namespace AD3.Battle
         public void BuildVisuals()
         {
             ClearVisuals();
+            cellRenderers = new SpriteRenderer[columns, rows];
 
             // 座標と見た目が一対一に対応するよう、すべてのセルを個別に生成する。
             for (var column = 0; column < columns; column++)
@@ -50,6 +58,51 @@ namespace AD3.Battle
                     renderer.sprite = CreateSquareSprite();
                     renderer.color = (column + row) % 2 == 0 ? cellColor : alternateCellColor;
                     renderer.sortingOrder = 0;
+                    cellRenderers[column, row] = renderer;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 行動側から受け取った判定予定セルを表示する。範囲の計算やHIT処理は行動側が担当する。
+        /// </summary>
+        public void ShowAttackRange(IReadOnlyList<GridCoordinate> coordinates, bool isEnemyAttack)
+        {
+            ClearAttackRange();
+            if (cellRenderers == null)
+            {
+                return;
+            }
+
+            var color = isEnemyAttack ? enemyAttackRangeColor : allyAttackRangeColor;
+            foreach (var coordinate in coordinates)
+            {
+                if (Contains(coordinate) && cellRenderers[coordinate.Column, coordinate.Row] != null)
+                {
+                    cellRenderers[coordinate.Column, coordinate.Row].color = color;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 行動終了や範囲変更時に、セルを通常表示へ戻す。
+        /// </summary>
+        public void ClearAttackRange()
+        {
+            if (cellRenderers == null)
+            {
+                return;
+            }
+
+            for (var column = 0; column < cellRenderers.GetLength(0); column++)
+            {
+                for (var row = 0; row < cellRenderers.GetLength(1); row++)
+                {
+                    var renderer = cellRenderers[column, row];
+                    if (renderer != null)
+                    {
+                        renderer.color = (column + row) % 2 == 0 ? cellColor : alternateCellColor;
+                    }
                 }
             }
         }

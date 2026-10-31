@@ -25,7 +25,7 @@ namespace AD3.Battle
 
             var michael = CreateUnit("Michael", grid, new GridCoordinate(0, 0), new Color(0.22f, 0.72f, 1f, 1f), true);
             var raphael = CreateUnit("Raphael", grid, new GridCoordinate(0, 0), new Color(0.72f, 0.42f, 1f, 1f), true);
-            var enemy = CreateUnit("Enemy", grid, new GridCoordinate(4, 4), new Color(1f, 0.31f, 0.31f, 1f), false);
+            var enemy = CreateUnit("Sea Serpent", grid, new GridCoordinate(4, 4), new Color(1f, 0.31f, 0.31f, 1f), false);
             var denebState = michael.AddComponent<DenebAdvanceState>();
 
             var michaelMember = michael.AddComponent<PartyMember>();
@@ -56,9 +56,13 @@ namespace AD3.Battle
             var commandController = battleRoot.AddComponent<CommandController>();
             var turnController = battleRoot.AddComponent<TurnController>();
             var partyTurnController = battleRoot.AddComponent<PartyTurnController>();
+            var enemyTurnController = battleRoot.AddComponent<EnemyTurnController>();
+            var waterCannonController = enemy.AddComponent<WaterCannonController>();
             commandController.Initialize(enemy.GetComponent<BattleUnit>());
+            waterCannonController.Initialize(enemy.GetComponent<BattleUnit>());
             partyTurnController.Initialize(turnController, partyController, commandController);
-            turnController.Initialize(partyTurnController, partyController, commandController);
+            enemyTurnController.Initialize(turnController, partyController, waterCannonController);
+            turnController.Initialize(partyTurnController, enemyTurnController);
         }
 
         private static GameObject CreateUnit(string unitName, BattleGrid grid, GridCoordinate startPosition, Color color, bool isControllable)

@@ -20,7 +20,7 @@ namespace AD3.Battle
         [SerializeField] private Color cellColor = new Color(0.22f, 0.31f, 0.42f, 1f);
         [SerializeField] private Color alternateCellColor = new Color(0.28f, 0.39f, 0.51f, 1f);
 
-        // 攻撃の発生側を区別する検証用の色。Enemy側の範囲攻撃自体はまだ実装しない。
+        // デネブ突進とEnemyの水砲で、攻撃の発生側を区別する検証用の色。
         [SerializeField] private Color allyAttackRangeColor = new Color(0.25f, 0.9f, 1f, 1f);
         [SerializeField] private Color enemyAttackRangeColor = new Color(1f, 0.25f, 0.25f, 1f);
 

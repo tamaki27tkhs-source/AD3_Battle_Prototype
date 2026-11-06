@@ -25,6 +25,12 @@ namespace AD3.Battle
         [SerializeField] private Color enemyAttackRangeColor = new Color(1f, 0.25f, 0.25f, 1f);
 
         private SpriteRenderer[,] cellRenderers;
+        private SpriteRenderer[,] halfRenderers;
+        private Sprite squareSprite;
+        private Sprite halfSprite;
+        private Texture2D halfTexture;
+        private readonly HashSet<GridCoordinate> allyRange = new HashSet<GridCoordinate>();
+        private readonly HashSet<GridCoordinate> enemyRange = new HashSet<GridCoordinate>();
 
         /// <summary>
         /// グリッドの横方向のセル数を取得する。
@@ -42,7 +48,10 @@ namespace AD3.Battle
         public void BuildVisuals()
         {
             ClearVisuals();
+            if (squareSprite == null) squareSprite = CreateSquareSprite();
+            if (halfSprite == null) CreateHalfSprite();
             cellRenderers = new SpriteRenderer[columns, rows];
+            halfRenderers = new SpriteRenderer[columns, rows];
 
             // 座標と見た目が一対一に対応するよう、すべてのセルを個別に生成する。
             for (var column = 0; column < columns; column++)
@@ -55,12 +64,20 @@ namespace AD3.Battle
                     cell.transform.localScale = Vector3.one * (cellSize - cellGap);
 
                     var renderer = cell.AddComponent<SpriteRenderer>();
-                    renderer.sprite = CreateSquareSprite();
-                    renderer.color = (column + row) % 2 == 0 ? cellColor : alternateCellColor;
+                    renderer.sprite = squareSprite;
                     renderer.sortingOrder = 0;
                     cellRenderers[column, row] = renderer;
+
+                    // 重複時だけ赤地の左上半分に青を重ね、ユニットより奥に描く。
+                    var half = new GameObject("Range Half");
+                    half.transform.SetParent(cell.transform, false);
+                    var halfRenderer = half.AddComponent<SpriteRenderer>();
+                    halfRenderer.sprite = halfSprite;
+                    halfRenderer.color = allyAttackRangeColor;
+                    halfRenderers[column, row] = halfRenderer;
                 }
             }
+            RefreshAttackRanges();
         }
 
         /// <summary>
@@ -68,26 +85,35 @@ namespace AD3.Battle
         /// </summary>
         public void ShowAttackRange(IReadOnlyList<GridCoordinate> coordinates, bool isEnemyAttack)
         {
-            ClearAttackRange();
-            if (cellRenderers == null)
-            {
-                return;
-            }
-
-            var color = isEnemyAttack ? enemyAttackRangeColor : allyAttackRangeColor;
+            var range = isEnemyAttack ? enemyRange : allyRange;
+            range.Clear();
             foreach (var coordinate in coordinates)
             {
-                if (Contains(coordinate) && cellRenderers[coordinate.Column, coordinate.Row] != null)
-                {
-                    cellRenderers[coordinate.Column, coordinate.Row].color = color;
-                }
+                if (Contains(coordinate)) range.Add(coordinate);
             }
+            RefreshAttackRanges();
+        }
+
+        /// <summary>指定側の予告だけを解除し、もう一方の範囲は残す。</summary>
+        public void ClearAttackRange(bool isEnemyAttack)
+        {
+            var range = isEnemyAttack ? enemyRange : allyRange;
+            if (range.Count == 0) return;
+            range.Clear();
+            RefreshAttackRanges();
         }
 
         /// <summary>
         /// 行動終了や範囲変更時に、セルを通常表示へ戻す。
         /// </summary>
         public void ClearAttackRange()
+        {
+            allyRange.Clear();
+            enemyRange.Clear();
+            RefreshAttackRanges();
+        }
+
+        private void RefreshAttackRanges()
         {
             if (cellRenderers == null)
             {
@@ -99,10 +125,15 @@ namespace AD3.Battle
                 for (var row = 0; row < cellRenderers.GetLength(1); row++)
                 {
                     var renderer = cellRenderers[column, row];
-                    if (renderer != null)
-                    {
-                        renderer.color = (column + row) % 2 == 0 ? cellColor : alternateCellColor;
-                    }
+                    if (renderer == null) continue;
+                    var coordinate = new GridCoordinate(column, row);
+                    var isAlly = allyRange.Contains(coordinate);
+                    var isEnemy = enemyRange.Contains(coordinate);
+                    var isOverlap = isAlly && isEnemy;
+                    renderer.sortingOrder = isOverlap ? -1 : 0;
+                    renderer.color = isEnemy ? enemyAttackRangeColor : isAlly ? allyAttackRangeColor
+                        : (column + row) % 2 == 0 ? cellColor : alternateCellColor;
+                    halfRenderers[column, row].enabled = isOverlap;
                 }
             }
         }
@@ -142,6 +173,41 @@ namespace AD3.Battle
         private static Sprite CreateSquareSprite()
         {
             return Sprite.Create(Texture2D.whiteTexture, new Rect(0f, 0f, 1f, 1f), new Vector2(0.5f, 0.5f), 1f);
+        }
+
+        // 透明な右下から赤地を見せる。マスクは全セルで共有し、向きの変更時に作り直さない。
+        private void CreateHalfSprite()
+        {
+            const int size = 64;
+            halfTexture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp
+            };
+            var pixels = new Color32[size * size];
+            for (var row = 0; row < size; row++)
+            for (var column = 0; column < size; column++)
+                pixels[row * size + column] = new Color32(255, 255, 255,
+                    (byte)(row > column ? 255 : row == column ? 128 : 0));
+            halfTexture.SetPixels32(pixels);
+            halfTexture.Apply();
+            halfSprite = Sprite.Create(halfTexture, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f),
+                size, 0, SpriteMeshType.FullRect);
+        }
+
+        private void OnDestroy()
+        {
+            if (Application.isPlaying)
+            {
+                Destroy(squareSprite);
+                Destroy(halfSprite);
+                Destroy(halfTexture);
+            }
+            else
+            {
+                DestroyImmediate(squareSprite);
+                DestroyImmediate(halfSprite);
+                DestroyImmediate(halfTexture);
+            }
         }
 
         // 再生成時に古いセルが残らないよう、生成済みの子オブジェクトを削除する。

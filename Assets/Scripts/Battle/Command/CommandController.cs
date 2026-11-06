@@ -86,6 +86,7 @@ namespace AD3.Battle.Command
 
         /// <summary>Enemy ACTIONと水砲中の本体接触で共用する仮ダメージ。</summary>
         internal int EnemyContactDamage => enemyContactDamage;
+        internal int DenebDashDamage => denebDashDamage;
 
         /// <summary>
         /// ACTIONで共通利用する敵ユニットを設定する。
@@ -631,10 +632,9 @@ namespace AD3.Battle.Command
                 new GUIStyle(GUI.skin.label) { wordWrap = true });
             GUI.Label(new Rect(CommandPanelContentLeft, 97f, 196f, 18f), $"状態：{currentCommand.State}");
 
-            if (!isEnemyActionRunning && isActionRunning && executingAction.Actor.DenebState != null
-                && executingAction.Actor.DenebState.IsTransformed)
+            if (isActionRunning && actionActor.DenebState != null && actionActor.DenebState.IsTransformed)
             {
-                GUI.Label(new Rect(CommandPanelContentLeft, 118f, 196f, 18f), GetDashStatusText(executingAction.Actor.DenebState));
+                GUI.Label(new Rect(CommandPanelContentLeft, 118f, 196f, 18f), GetDashStatusText(actionActor.DenebState));
             }
 
             // ACTIONは時間切れで完了する。手動終了は未実装コマンドの確認用にのみ残す。
@@ -645,9 +645,9 @@ namespace AD3.Battle.Command
             }
         }
 
-        private static string GetDashStatusText(DenebAdvanceState state)
+        internal static string GetDashStatusText(DenebAdvanceState state)
         {
-            var statusText = $"突進：{state.CurrentDashCharges} / {state.MaxDashCharges}";
+            var statusText = $"突進 [Enter]：{state.CurrentDashCharges} / {state.MaxDashCharges}";
             return state.IsDashRecharging ? $"{statusText}（回復中）" : statusText;
         }
     }

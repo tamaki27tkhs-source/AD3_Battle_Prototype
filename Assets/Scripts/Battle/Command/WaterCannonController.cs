@@ -37,6 +37,7 @@ namespace AD3.Battle.Command
         };
 
         private readonly List<GridCoordinate> attackPath = new List<GridCoordinate>();
+        private readonly DenebDashController dash = new DenebDashController();
         private BattleUnit enemyUnit;
         private PartyMember targetMember;
         private int enemyContactDamage;
@@ -64,7 +65,7 @@ namespace AD3.Battle.Command
         /// 水砲フェーズを開始し、弾間の待機中も含めて逃走操作を受け付ける。
         /// 予定行動は作成せず、テンポアップ残り行動数の消費も行わない。
         /// </summary>
-        public void Execute(PartyMember target, int contactDamage, Action completed)
+        public void Execute(PartyMember target, int contactDamage, int dashDamage, Action completed)
         {
             if (isAttackActive || target.BattleUnit.Health.IsKnockedOut
                 || (battleResult != null && (battleResult.IsBattleOver || battleResult.IsSelectingReplacement)))
@@ -82,6 +83,7 @@ namespace AD3.Battle.Command
             isAttackActive = true;
             attackEndTime = Time.time + attackDuration;
             nextShotTime = 0f;
+            dash.Begin(target, enemyUnit, dashDamage, battleResult, HandleDashStep);
             BeginShot();
         }
 
@@ -156,16 +158,26 @@ namespace AD3.Battle.Command
         private void HandlePlayerMoved()
         {
             if (!isAttackActive || Time.time >= attackEndTime) return;
+            if (ApplyBodyContact(targetMember.GridMovement.LastMoveOrigin))
+                battleResult?.ResolveAfterDamage();
+        }
 
+        private void HandleDashStep(GridCoordinate moveOrigin)
+        {
+            ApplyBodyContact(moveOrigin);
+        }
+
+        private bool ApplyBodyContact(GridCoordinate moveOrigin)
+        {
             var playerUnit = targetMember.BattleUnit;
-            var moveOrigin = targetMember.GridMovement.LastMoveOrigin;
-            if (!playerUnit.GridPosition.Equals(enemyUnit.GridPosition) || moveOrigin.Equals(enemyUnit.GridPosition)) return;
+            if (!playerUnit.GridPosition.Equals(enemyUnit.GridPosition) || moveOrigin.Equals(enemyUnit.GridPosition))
+                return false;
 
             DamageResolver.ApplyDamage(playerUnit, enemyContactDamage);
             // 通常移動として通知し直さず、戻れなければその場に留める。
             playerUnit.TryMoveTo(moveOrigin);
             Debug.Log("Enemy HIT! 敵本体に接触しました。");
-            battleResult?.ResolveAfterDamage();
+            return true;
         }
 
         private void Update()
@@ -181,6 +193,10 @@ namespace AD3.Battle.Command
                 FinishAttack();
                 return;
             }
+
+            dash.UpdateInput();
+            // 突進でKOや勝敗が成立した場合、予告中の水砲も発射しない。
+            if (!isAttackActive) return;
 
             if (isWarningActive)
             {
@@ -198,6 +214,11 @@ namespace AD3.Battle.Command
             }
         }
 
+        private void LateUpdate()
+        {
+            dash.UpdatePreview();
+        }
+
         private void Fire()
         {
             // 予告時に保存したセル列で一度だけ判定し、発動直前の位置に追尾して再計算しない。
@@ -205,7 +226,7 @@ namespace AD3.Battle.Command
             isWarningActive = false;
             fireTime = 0f;
             nextShotTime = Time.time + shotInterval;
-            enemyUnit.Grid.ClearAttackRange();
+            enemyUnit.Grid.ClearAttackRange(true);
             attackPath.Clear();
             Debug.Log(didHit ? "Enemy HIT! 水砲が命中しました。" : "水砲を回避しました。");
             if (didHit)
@@ -238,6 +259,7 @@ namespace AD3.Battle.Command
 
         private void ReleaseMovementAndRange()
         {
+            dash.Stop();
             if (targetMember != null && targetMember.GridMovement != null)
             {
                 targetMember.GridMovement.Moved -= HandlePlayerMoved;
@@ -247,7 +269,7 @@ namespace AD3.Battle.Command
 
             if (enemyUnit != null && enemyUnit.Grid != null)
             {
-                enemyUnit.Grid.ClearAttackRange();
+                enemyUnit.Grid.ClearAttackRange(true);
             }
 
             attackPath.Clear();
@@ -274,12 +296,16 @@ namespace AD3.Battle.Command
             }
 
             var left = Screen.width - 232f;
-            GUI.Box(new Rect(left, 12f, 220f, 142f), "Enemy ADVANCE：水砲");
+            var deneb = targetMember.DenebState;
+            var showDash = deneb != null && deneb.IsTransformed;
+            GUI.Box(new Rect(left, 12f, 220f, showDash ? 158f : 142f), "Enemy ADVANCE：水砲");
             GUI.Label(new Rect(left + 12f, 36f, 196f, 18f), "海蛇座 / アルファルド");
             GUI.Label(new Rect(left + 12f, 60f, 196f, 18f),
                 isWarningActive ? "状態：赤色予告中" : "状態：次弾待機中");
             GUI.Label(new Rect(left + 12f, 84f, 196f, 18f), $"操作：{targetMember.DisplayName}");
             GUI.Label(new Rect(left + 12f, 108f, 196f, 30f), "WASDで赤い範囲から逃げる");
+            if (showDash)
+                GUI.Label(new Rect(left + 12f, 134f, 196f, 18f), CommandController.GetDashStatusText(deneb));
         }
     }
 }

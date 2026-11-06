@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using AD3.Battle.Party;
 using UnityEngine;
 
@@ -14,12 +13,10 @@ namespace AD3.Battle.Command
         private PlayerGridMovement playerGridMovement;
         private BattleUnit enemyUnit;
         private EnemyActionMovement enemyActionMovement;
-        private DenebAdvanceState denebState;
-        private readonly List<GridCoordinate> dashPath = new List<GridCoordinate>();
+        private readonly DenebDashController dash = new DenebDashController();
         private bool isActionActive;
         private bool isEnemyAction;
         private bool isTouchingEnemy;
-        private bool isDashing;
         private int hitCount;
         private float nextEnemyMoveTime;
         private BattleResultController battleResult;
@@ -66,7 +63,6 @@ namespace AD3.Battle.Command
         {
             playerUnit = actor.BattleUnit;
             playerGridMovement = actor.GridMovement;
-            denebState = actor.DenebState;
             enemyActionMovement = new EnemyActionMovement(playerUnit, enemyUnit);
 
             // 変身から続くACTIONでは、同じ予定行動のExecuting状態を引き継ぐ。
@@ -77,14 +73,13 @@ namespace AD3.Battle.Command
             isActionActive = true;
             isEnemyAction = enemyAction;
             isTouchingEnemy = IsTouchingEnemy();
-            isDashing = false;
             hitCount = 0;
             nextEnemyMoveTime = Time.time + enemyMoveInterval;
             enemyActionMovement.ResetMovementCycle();
             playerGridMovement.SetInitialFacingTowards(enemyUnit.GridPosition);
             playerGridMovement.Moved += HandlePlayerMoved;
             playerGridMovement.SetMovementInputEnabled(true);
-            UpdateAttackRange();
+            dash.Begin(actor, enemyUnit, dashDamage, battleResult, HandleDashStep);
             Debug.Log(isEnemyAction
                 ? $"Enemy ACTIONを開始しました。追跡対象：{actor.DisplayName}"
                 : $"{actor.DisplayName}のACTIONを開始しました。");
@@ -105,15 +100,13 @@ namespace AD3.Battle.Command
             isActionActive = false;
             nextEnemyMoveTime = 0f;
             isTouchingEnemy = false;
-            isDashing = false;
             hitCount = 0;
             if (playerGridMovement != null)
             {
                 playerGridMovement.Moved -= HandlePlayerMoved;
                 playerGridMovement.SetMovementInputEnabled(false);
             }
-            if (playerUnit != null && playerUnit.Grid != null) playerUnit.Grid.ClearAttackRange();
-            dashPath.Clear();
+            dash.Stop();
             isEnemyAction = false;
         }
 
@@ -128,11 +121,7 @@ namespace AD3.Battle.Command
                 return;
             }
 
-            // Enemy ACTIONでの突進利用は今回の対象外。味方の通常移動だけを受け付ける。
-            if (!isEnemyAction)
-            {
-                TryStartDash();
-            }
+            dash.UpdateInput();
 
             // 突進による撃破でStopが同期的に呼ばれる場合、残りの敵移動を行わない。
             if (!isActionActive) return;
@@ -156,7 +145,7 @@ namespace AD3.Battle.Command
 
         private void HandlePlayerMoved()
         {
-            if (!isActionActive || isDashing)
+            if (!isActionActive)
             {
                 return;
             }
@@ -167,6 +156,11 @@ namespace AD3.Battle.Command
         // 両側の移動後に同じ接触状態を更新し、同一セルの継続と再接触を区別する。
         private void CheckContact()
         {
+            if (ApplyContactDamage()) battleResult?.ResolveAfterDamage();
+        }
+
+        private bool ApplyContactDamage()
+        {
             var wasTouching = isTouchingEnemy;
             isTouchingEnemy = IsTouchingEnemy();
             if (isTouchingEnemy && !wasTouching)
@@ -175,93 +169,25 @@ namespace AD3.Battle.Command
                 Debug.Log(isEnemyAction ? $"Enemy HIT! 回数: {hitCount}" : $"HIT! 回数: {hitCount}");
                 DamageResolver.ApplyDamage(isEnemyAction ? playerUnit : enemyUnit,
                     isEnemyAction ? enemyContactDamage : playerContactDamage);
-                battleResult?.ResolveAfterDamage();
+                return true;
             }
+            return false;
         }
 
-        private void TryStartDash()
+        private void HandleDashStep(GridCoordinate origin)
         {
-            if (denebState == null || !denebState.IsDashAvailable || !Input.GetKeyDown(KeyCode.Return))
-            {
-                return;
-            }
-
-            ExecuteDash();
-        }
-
-        // 入力の検出と、経路に沿った移動・HIT処理を分ける。
-        private void ExecuteDash()
-        {
-            CalculateDashPath();
-            // 表示と同じ有効セル列を使い、移動先がない場合はストックを消費しない。
-            if (dashPath.Count == 0 || !denebState.TryConsumeDashCharge())
-            {
-                return;
-            }
-
-            isDashing = true;
-            var didHitDuringDash = false;
-
-            foreach (var targetPosition in dashPath)
-            {
-                if (!playerUnit.TryMoveTo(targetPosition))
-                {
-                    break;
-                }
-
-                if (!didHitDuringDash && IsTouchingEnemy())
-                {
-                    didHitDuringDash = true;
-                    hitCount++;
-                    Debug.Log($"突進HIT! 回数: {hitCount}");
-                    DamageResolver.ApplyDamage(enemyUnit, dashDamage);
-                    battleResult?.ResolveAfterDamage();
-                    // 勝敗確定で経路が解除されるため、列挙を続けずその場で終了する。
-                    if (!isActionActive) return;
-                }
-            }
-
-            isDashing = false;
-            isTouchingEnemy = IsTouchingEnemy();
+            // 味方ACTIONでは通常攻撃を重ねないが、次の通常移動に備えて接触状態は更新する。
+            if (isEnemyAction) ApplyContactDamage();
+            else isTouchingEnemy = IsTouchingEnemy();
         }
 
         /// <summary>
         /// 通常移動と向きの更新が終わった後、現時点で使用可能な突進の範囲を表示する。
-        /// ストック切れやEnemy ACTION中は、発動できない範囲を表示しない。
+        /// ストック切れなどで発動できない場合は青色予告を解除する。
         /// </summary>
         public void UpdateAttackRange()
         {
-            if (!isActionActive)
-            {
-                return;
-            }
-
-            if (isEnemyAction || denebState == null || !denebState.IsDashAvailable)
-            {
-                playerUnit.Grid.ClearAttackRange();
-                return;
-            }
-
-            CalculateDashPath();
-            playerUnit.Grid.ShowAttackRange(dashPath, false);
-        }
-
-        // 範囲表示と実際の突進が共通で使う唯一の経路計算。Enemyの位置では打ち切らず貫通を維持する。
-        private void CalculateDashPath()
-        {
-            dashPath.Clear();
-            var position = playerUnit.GridPosition;
-            var direction = playerGridMovement.FacingDirection;
-            for (var step = 0; step < denebState.DashDistance; step++)
-            {
-                position = position.Offset(direction.Column, direction.Row);
-                if (!playerUnit.Grid.Contains(position))
-                {
-                    break;
-                }
-
-                dashPath.Add(position);
-            }
+            dash.UpdatePreview();
         }
 
         private bool IsTouchingEnemy()

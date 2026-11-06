@@ -19,6 +19,17 @@ namespace AD3.Battle.Command
         [SerializeField, Min(0.01f)]
         private float enemyMoveInterval = 0.45f;
 
+        // 全員共通のACTION時間と、攻撃種別ごとの仮ダメージ。正式バランスではない。
+        [SerializeField, Min(0.01f)] private float actionDuration = 5f;
+        [SerializeField, Min(0)] private int playerContactDamage = 10;
+        [SerializeField, Min(0)] private int enemyContactDamage = 10;
+        [SerializeField, Min(0)] private int denebDashDamage = 15;
+
+        private BattleResultController battleResult;
+
+        /// <summary>HP表示用UIからも同じACTION残時間を参照する。</summary>
+        public ActionTimer ActionTimer { get; } = new ActionTimer();
+
         private readonly ActionController actionController = new ActionController();
         private readonly AdvanceController advanceController = new AdvanceController();
         private readonly GuardController guardController = new GuardController();
@@ -81,12 +92,18 @@ namespace AD3.Battle.Command
             actionController.Initialize(enemyUnit);
         }
 
+        public void SetBattleResultController(BattleResultController result)
+        {
+            battleResult = result;
+        }
+
         /// <summary>
         /// 指定メンバーのPlanningを開始する。
         /// この時点ではユニットの交代やコマンド効果を発生させない。
         /// </summary>
         public void BeginPlanning(PartyMember actor, IReadOnlyList<PartyMember> targets)
         {
+            if (actor.BattleUnit.Health.IsKnockedOut || IsBattleBlocked()) return;
             planningActor = actor;
             planningTargets = targets;
             planningStage = PlanningStage.Command;
@@ -110,6 +127,7 @@ namespace AD3.Battle.Command
         /// </summary>
         public void ExecutePlannedAction(PlannedAction plannedAction, Action<PlannedAction> onCompleted)
         {
+            if (IsBattleBlocked() || plannedAction.Actor.BattleUnit.Health.IsKnockedOut) return;
             executingAction = plannedAction;
             executionCompleted = onCompleted;
             currentCommand = new CommandData(plannedAction.CommandType);
@@ -137,6 +155,7 @@ namespace AD3.Battle.Command
         /// </summary>
         public void ExecuteEnemyAction(PartyMember target, Action onCompleted)
         {
+            if (IsBattleBlocked() || target.BattleUnit.Health.IsKnockedOut) return;
             executingAction = null;
             executionCompleted = null;
             enemyActionCompleted = onCompleted;
@@ -148,6 +167,8 @@ namespace AD3.Battle.Command
         // Enemy ACTIONでも同じ入力・速度設定を使うが、味方の予定行動完了には数えない。
         private void BeginAction(PartyMember actor, bool enemyAction = false)
         {
+            actionController.ConfigureDamage(battleResult, playerContactDamage, enemyContactDamage, denebDashDamage);
+            ActionTimer.Start(actionDuration);
             isActionRunning = true;
             isEnemyActionRunning = enemyAction;
             actionActor = actor;
@@ -221,6 +242,7 @@ namespace AD3.Battle.Command
 
         private void NotifyExecutionCompleted()
         {
+            ActionTimer.Stop();
             var completedAction = executingAction;
             var onCompleted = executionCompleted;
             var onEnemyCompleted = enemyActionCompleted;
@@ -243,7 +265,40 @@ namespace AD3.Battle.Command
 
         private void Update()
         {
+            if (IsBattleBlocked()) return;
+            if (ActionTimer.Tick(Time.deltaTime))
+            {
+                FinishCurrentCommand();
+                return;
+            }
             actionController.UpdateAction(enemyMoveInterval);
+        }
+
+        private bool IsBattleBlocked()
+        {
+            return battleResult != null && (battleResult.IsBattleOver || battleResult.IsSelectingReplacement);
+        }
+
+        /// <summary>勝敗やKO時は通常完了と区別して、次の行動を始めずに中断する。</summary>
+        public void StopProcessing()
+        {
+            ActionTimer.Stop();
+            actionController.Stop();
+            if (actionActor != null) actionActor.GridMovement.SetMoveIntervalMultiplier(1f);
+            currentCommand?.Finish();
+            currentCommand = null;
+            executingAction = null;
+            executionCompleted = null;
+            enemyActionCompleted = null;
+            actionActor = null;
+            isActionRunning = false;
+            isEnemyActionRunning = false;
+            EndPlanning();
+        }
+
+        private void OnDisable()
+        {
+            StopProcessing();
         }
 
         private void LateUpdate()
@@ -280,6 +335,7 @@ namespace AD3.Battle.Command
 
         private void SubmitPlannedAction(PlannedAction plannedAction)
         {
+            if (IsBattleBlocked() || plannedAction.Actor.BattleUnit.Health.IsKnockedOut) return;
             planningStage = PlanningStage.None;
             PlannedActionSelected?.Invoke(plannedAction);
         }
@@ -287,6 +343,7 @@ namespace AD3.Battle.Command
         // PlanningとExecutionの内容を確認するための最小限のUIを表示する。
         private void OnGUI()
         {
+            if (IsBattleBlocked()) return;
             if (planningActor != null)
             {
                 DrawPlanning();
@@ -534,7 +591,8 @@ namespace AD3.Battle.Command
 
         private void DrawSelectionInfo(string info)
         {
-            var panelHeight = Mathf.Max(90f, Mathf.Min(250f, Screen.height - 238f));
+            // 画面下のHP領域を避け、選択情報は既存のスクロールで確認する。
+            var panelHeight = Mathf.Max(90f, Mathf.Min(250f, Screen.height - 326f));
             GUI.Box(new Rect(CommandPanelLeft, 226f, CommandPanelWidth, panelHeight), "選択情報");
 
             if (lastSelectionInfo != info)
@@ -576,7 +634,8 @@ namespace AD3.Battle.Command
                 GUI.Label(new Rect(CommandPanelContentLeft, 118f, 196f, 18f), GetDashStatusText(executingAction.Actor.DenebState));
             }
 
-            if (currentCommand.State == CommandState.Executing
+            // ACTIONは時間切れで完了する。手動終了は未実装コマンドの確認用にのみ残す。
+            if (!isActionRunning && currentCommand.State == CommandState.Executing
                 && GUI.Button(new Rect(CommandPanelContentLeft, 150f, 196f, 22f), "コマンド処理を終了"))
             {
                 FinishCurrentCommand();

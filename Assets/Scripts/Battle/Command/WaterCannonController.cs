@@ -25,6 +25,9 @@ namespace AD3.Battle.Command
         [SerializeField, Min(1)]
         private int attackRange = 5;
 
+        [SerializeField, Min(0)] private int damage = 10;
+        private BattleResultController battleResult;
+
         private static readonly GridCoordinate[] AimDirections =
         {
             new GridCoordinate(1, 0), new GridCoordinate(1, 1),
@@ -51,13 +54,19 @@ namespace AD3.Battle.Command
             enemyUnit = enemy;
         }
 
+        public void SetBattleResultController(BattleResultController result)
+        {
+            battleResult = result;
+        }
+
         /// <summary>
         /// 水砲フェーズを開始し、弾間の待機中も含めて逃走操作を受け付ける。
         /// 予定行動は作成せず、テンポアップ残り行動数の消費も行わない。
         /// </summary>
         public void Execute(PartyMember target, Action completed)
         {
-            if (isAttackActive)
+            if (isAttackActive || target.BattleUnit.Health.IsKnockedOut
+                || (battleResult != null && (battleResult.IsBattleOver || battleResult.IsSelectingReplacement)))
             {
                 return;
             }
@@ -157,6 +166,12 @@ namespace AD3.Battle.Command
             enemyUnit.Grid.ClearAttackRange();
             attackPath.Clear();
             Debug.Log(didHit ? "Enemy HIT! 水砲が命中しました。" : "水砲を回避しました。");
+            if (didHit)
+            {
+                DamageResolver.ApplyDamage(targetMember.BattleUnit, damage);
+                // KO・勝敗による中断は、通常の水砲完了通知より先に扱う。
+                battleResult?.ResolveAfterDamage();
+            }
         }
 
         // 各弾の発射では通知せず、フェーズ全体が終わる時だけ敵ターンへ完了を返す。
@@ -167,7 +182,8 @@ namespace AD3.Battle.Command
             completed?.Invoke();
         }
 
-        private void StopAttack()
+        /// <summary>KOや勝敗では通常完了を返さず、予告・入力・全射撃タイマーを解除する。</summary>
+        public void StopAttack()
         {
             isAttackActive = false;
             isWarningActive = false;

@@ -29,6 +29,14 @@ namespace AD3.Battle.Turn
         private CommandController commandController;
         private int planningMemberIndex;
         private int executingActionIndex;
+        private bool isStopped;
+
+        /// <summary>勝敗成立後は、保存済み計画や遅延した完了通知を進行させない。</summary>
+        public void StopTurn()
+        {
+            isStopped = true;
+            CurrentState = PartyTurnState.Completed;
+        }
 
         /// <summary>
         /// 現在のパーティターンの進行状態を取得する。
@@ -78,6 +86,7 @@ namespace AD3.Battle.Turn
         /// </summary>
         public void BeginPlayerTurn()
         {
+            if (isStopped) return;
             plannedActions.Clear();
             planningMemberIndex = 0;
             executingActionIndex = 0;
@@ -88,12 +97,23 @@ namespace AD3.Battle.Turn
 
         private void BeginPlanningForCurrentMember()
         {
+            // KOメンバーには計画枠を作らず、生存者のみを編成順で選択する。
+            while (planningMemberIndex < partyController.Members.Count
+                && partyController.Members[planningMemberIndex].BattleUnit.Health.IsKnockedOut)
+                planningMemberIndex++;
+            if (planningMemberIndex >= partyController.Members.Count)
+            {
+                CurrentState = PartyTurnState.Review;
+                commandController.EndPlanning();
+                return;
+            }
             commandController.BeginPlanning(partyController.Members[planningMemberIndex], partyController.Members);
         }
 
         private void HandlePlannedActionSelected(PlannedAction plannedAction)
         {
-            if (CurrentState != PartyTurnState.Planning || plannedAction.Actor != PlanningMember)
+            if (isStopped || CurrentState != PartyTurnState.Planning || plannedAction.Actor != PlanningMember
+                || plannedAction.Actor.BattleUnit.Health.IsKnockedOut)
             {
                 return;
             }
@@ -139,6 +159,17 @@ namespace AD3.Battle.Turn
 
         private void BeginCurrentPlannedAction()
         {
+            // 計画後のKOも実行直前に確認する。スキップではバフ残数を消費しない。
+            while (executingActionIndex < plannedActions.Count
+                && plannedActions[executingActionIndex].Actor.BattleUnit.Health.IsKnockedOut)
+                executingActionIndex++;
+            if (executingActionIndex >= plannedActions.Count)
+            {
+                CurrentState = PartyTurnState.Completed;
+                Debug.Log("生存メンバーの予定行動が完了しました。");
+                turnController.EndPlayerTurn();
+                return;
+            }
             var plannedAction = plannedActions[executingActionIndex];
             if (plannedAction.CommandType == CommandType.Action
                 || (plannedAction.CommandType == CommandType.Advance
@@ -153,7 +184,7 @@ namespace AD3.Battle.Turn
 
         private void HandlePlannedActionCompleted(PlannedAction plannedAction)
         {
-            if (CurrentState != PartyTurnState.Executing
+            if (isStopped || CurrentState != PartyTurnState.Executing
                 || plannedAction != plannedActions[executingActionIndex])
             {
                 return;
@@ -176,7 +207,7 @@ namespace AD3.Battle.Turn
         // 第5段階の計画状況・実行対象・テンポアップ残数を確認するための最小表示を行う。
         private void OnGUI()
         {
-            if (turnController == null || turnController.CurrentTurn != TurnSide.Player)
+            if (isStopped || turnController == null || turnController.CurrentTurn != TurnSide.Player)
             {
                 return;
             }
@@ -188,9 +219,9 @@ namespace AD3.Battle.Turn
             for (var index = 0; index < partyController.Members.Count; index++)
             {
                 var member = partyController.Members[index];
-                var planText = index < plannedActions.Count
-                    ? plannedActions[index].GetDisplayText()
-                    : $"{member.DisplayName}：未決定";
+                var plan = plannedActions.Find(action => action.Actor == member);
+                var planText = member.BattleUnit.Health.IsKnockedOut ? $"{member.DisplayName}：KO（行動不可）"
+                    : plan != null ? plan.GetDisplayText() : $"{member.DisplayName}：未決定";
                 rowTexts[index] = $"{index + 1}. {planText} / テンポ：{member.RemainingTempoUpActions}";
                 rowHeights[index] = Mathf.Max(20f, rowStyle.CalcHeight(new GUIContent(rowTexts[index]), 240f));
                 footerTop += rowHeights[index] + 2f;

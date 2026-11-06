@@ -74,6 +74,11 @@ namespace AD3.Battle.Party
                 throw new ArgumentException("パーティに含まれないメンバーはACTIONを実行できません。", nameof(member));
             }
 
+            if (member.BattleUnit.Health.IsKnockedOut)
+            {
+                return;
+            }
+
             if (ActiveGridMember == member)
             {
                 member.SetGridPresence(true);

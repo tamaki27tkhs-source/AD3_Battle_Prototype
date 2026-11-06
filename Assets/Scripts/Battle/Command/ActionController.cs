@@ -5,7 +5,7 @@ using UnityEngine;
 namespace AD3.Battle.Command
 {
     /// <summary>
-    /// ACTION中の移動受付、接触時の確認用HIT、敵の検証用移動を管理する。
+    /// ACTION中の移動受付、接触HIT、敵の検証用移動を管理する。
     /// 実行するパーティメンバーはExecution時に受け取り、Planning時にはグリッドへ影響を与えない。
     /// </summary>
     public sealed class ActionController
@@ -22,6 +22,10 @@ namespace AD3.Battle.Command
         private bool isDashing;
         private int hitCount;
         private float nextEnemyMoveTime;
+        private BattleResultController battleResult;
+        private int playerContactDamage;
+        private int enemyContactDamage;
+        private int dashDamage;
 
         /// <summary>
         /// ACTIONで共通利用する敵ユニットを設定する。
@@ -30,6 +34,15 @@ namespace AD3.Battle.Command
         public void Initialize(BattleUnit enemy)
         {
             enemyUnit = enemy;
+        }
+
+        /// <summary>正式な計算式を持ち込まず、HIT種別ごとの検証値と適用後の判定先を設定する。</summary>
+        public void ConfigureDamage(BattleResultController result, int playerDamage, int enemyDamage, int denebDashDamage)
+        {
+            battleResult = result;
+            playerContactDamage = playerDamage;
+            enemyContactDamage = enemyDamage;
+            dashDamage = denebDashDamage;
         }
 
         /// <summary>
@@ -82,17 +95,25 @@ namespace AD3.Battle.Command
         /// </summary>
         public void Finish(CommandData command)
         {
+            Stop();
+            command.Finish();
+        }
+
+        /// <summary>勝敗・KO・シーン終了による中断では、予定行動の完了を通知しない。</summary>
+        public void Stop()
+        {
             isActionActive = false;
             nextEnemyMoveTime = 0f;
             isTouchingEnemy = false;
             isDashing = false;
             hitCount = 0;
-            playerGridMovement.Moved -= HandlePlayerMoved;
-            playerGridMovement.SetMovementInputEnabled(false);
-            playerUnit.Grid.ClearAttackRange();
+            if (playerGridMovement != null)
+            {
+                playerGridMovement.Moved -= HandlePlayerMoved;
+                playerGridMovement.SetMovementInputEnabled(false);
+            }
+            if (playerUnit != null && playerUnit.Grid != null) playerUnit.Grid.ClearAttackRange();
             dashPath.Clear();
-            command.Finish();
-            Debug.Log(isEnemyAction ? "Enemy ACTIONが完了しました。" : "ACTIONが完了しました。");
             isEnemyAction = false;
         }
 
@@ -113,12 +134,16 @@ namespace AD3.Battle.Command
                 TryStartDash();
             }
 
+            // 突進による撃破でStopが同期的に呼ばれる場合、残りの敵移動を行わない。
+            if (!isActionActive) return;
+
             if (Time.time >= nextEnemyMoveTime)
             {
                 if (isEnemyAction)
                 {
                     enemyActionMovement.MoveTowardsPlayer();
                     CheckContact();
+                    if (!isActionActive) return;
                 }
                 else
                 {
@@ -142,14 +167,16 @@ namespace AD3.Battle.Command
         // 両側の移動後に同じ接触状態を更新し、同一セルの継続と再接触を区別する。
         private void CheckContact()
         {
-            if (IsTouchingEnemy() && !isTouchingEnemy)
+            var wasTouching = isTouchingEnemy;
+            isTouchingEnemy = IsTouchingEnemy();
+            if (isTouchingEnemy && !wasTouching)
             {
                 hitCount++;
                 Debug.Log(isEnemyAction ? $"Enemy HIT! 回数: {hitCount}" : $"HIT! 回数: {hitCount}");
+                DamageResolver.ApplyDamage(isEnemyAction ? playerUnit : enemyUnit,
+                    isEnemyAction ? enemyContactDamage : playerContactDamage);
+                battleResult?.ResolveAfterDamage();
             }
-
-            // 接触状態を記録して、同じセルに留まっている間の連続HITを防ぐ。
-            isTouchingEnemy = IsTouchingEnemy();
         }
 
         private void TryStartDash()
@@ -187,6 +214,10 @@ namespace AD3.Battle.Command
                     didHitDuringDash = true;
                     hitCount++;
                     Debug.Log($"突進HIT! 回数: {hitCount}");
+                    DamageResolver.ApplyDamage(enemyUnit, dashDamage);
+                    battleResult?.ResolveAfterDamage();
+                    // 勝敗確定で経路が解除されるため、列挙を続けずその場で終了する。
+                    if (!isActionActive) return;
                 }
             }
 

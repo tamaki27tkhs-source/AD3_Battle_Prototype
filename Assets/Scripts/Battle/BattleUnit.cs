@@ -8,6 +8,16 @@ namespace AD3.Battle
     /// </summary>
     public sealed class BattleUnit : MonoBehaviour
     {
+        [SerializeField] private BattleHealth health = new BattleHealth();
+
+        /// <summary>交代やターンをまたいでも、このユニットに保持されるHPを取得する。</summary>
+        public BattleHealth Health => health;
+
+        private void Awake()
+        {
+            health.Reset();
+        }
+
         /// <summary>
         /// このユニットが配置されているグリッドを取得する。
         /// </summary>

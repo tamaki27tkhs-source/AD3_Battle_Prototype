@@ -58,11 +58,18 @@ namespace AD3.Battle
             var partyTurnController = battleRoot.AddComponent<PartyTurnController>();
             var enemyTurnController = battleRoot.AddComponent<EnemyTurnController>();
             var waterCannonController = enemy.AddComponent<WaterCannonController>();
+            var resultController = battleRoot.AddComponent<BattleResultController>();
+            var hudController = battleRoot.AddComponent<BattleHUDController>();
             commandController.Initialize(enemy.GetComponent<BattleUnit>());
+            commandController.SetBattleResultController(resultController);
             waterCannonController.Initialize(enemy.GetComponent<BattleUnit>());
+            waterCannonController.SetBattleResultController(resultController);
             partyTurnController.Initialize(turnController, partyController, commandController);
-            enemyTurnController.Initialize(turnController, partyController, waterCannonController);
+            enemyTurnController.Initialize(turnController, partyController, waterCannonController, commandController);
             turnController.Initialize(partyTurnController, enemyTurnController);
+            resultController.Initialize(partyController, enemy.GetComponent<BattleUnit>(), turnController,
+                partyTurnController, enemyTurnController, commandController);
+            hudController.Initialize(partyController, enemy.GetComponent<BattleUnit>(), commandController);
         }
 
         private static GameObject CreateUnit(string unitName, BattleGrid grid, GridCoordinate startPosition, Color color, bool isControllable)

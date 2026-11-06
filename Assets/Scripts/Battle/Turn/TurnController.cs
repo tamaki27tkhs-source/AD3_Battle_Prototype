@@ -11,6 +11,13 @@ namespace AD3.Battle.Turn
         private TurnData turnData = new TurnData(TurnSide.Player);
         private PartyTurnController partyTurnController;
         private EnemyTurnController enemyTurnController;
+        private bool isBattleStopped;
+
+        /// <summary>勝敗後の遅延通知から、次ターンが再開されることを防ぐ。</summary>
+        public void StopBattle()
+        {
+            isBattleStopped = true;
+        }
 
         /// <summary>
         /// 現在進行中のターンを取得する。
@@ -36,7 +43,7 @@ namespace AD3.Battle.Turn
         /// </summary>
         public void EndPlayerTurn()
         {
-            if (CurrentTurn != TurnSide.Player)
+            if (isBattleStopped || CurrentTurn != TurnSide.Player)
             {
                 return;
             }
@@ -46,6 +53,7 @@ namespace AD3.Battle.Turn
 
         private void BeginPlayerTurn()
         {
+            if (isBattleStopped) return;
             turnData.SetCurrentTurn(TurnSide.Player);
             partyTurnController.BeginPlayerTurn();
             Debug.Log("プレイヤー陣営ターンを開始しました。");
@@ -63,7 +71,7 @@ namespace AD3.Battle.Turn
         /// </summary>
         public void EndEnemyTurn()
         {
-            if (CurrentTurn != TurnSide.Enemy)
+            if (isBattleStopped || CurrentTurn != TurnSide.Enemy)
             {
                 return;
             }
@@ -74,7 +82,7 @@ namespace AD3.Battle.Turn
         // 陣営ターンの表示だけを担当し、敵の行動通知はEnemyTurnController側で表示する。
         private void OnGUI()
         {
-            var turnName = CurrentTurn == TurnSide.Player ? "プレイヤー陣営ターン" : "敵ターン";
+            var turnName = isBattleStopped ? "戦闘終了" : CurrentTurn == TurnSide.Player ? "プレイヤー陣営ターン" : "敵ターン";
 
             GUI.Box(new Rect(12f, 12f, 260f, 58f), "ターン");
             GUI.Label(new Rect(22f, 34f, 240f, 18f), $"現在：{turnName}");

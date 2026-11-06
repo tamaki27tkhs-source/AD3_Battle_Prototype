@@ -42,6 +42,9 @@ namespace AD3.Battle
         /// </summary>
         public bool HasFacingDirection => hasFacingDirection;
 
+        /// <summary>移動成功の通知先が、接触直前のセルを参照するために使用する。</summary>
+        public GridCoordinate LastMoveOrigin { get; private set; }
+
         /// <summary>
         /// プレイヤーが有効なグリッド移動を完了した直後に通知する。
         /// ACTION中の接触判定など、移動成功を契機とする処理を接続するために使用する。
@@ -151,8 +154,10 @@ namespace AD3.Battle
 
         private void TryMove(int columnOffset, int rowOffset)
         {
-            if (playerUnit.TryMoveTo(playerUnit.GridPosition.Offset(columnOffset, rowOffset)))
+            var origin = playerUnit.GridPosition;
+            if (playerUnit.TryMoveTo(origin.Offset(columnOffset, rowOffset)))
             {
+                LastMoveOrigin = origin;
                 SetFacingDirection(new GridCoordinate(columnOffset, rowOffset));
                 hasFacingDirection = true;
                 nextMoveTime = Time.time + GetCurrentMoveInterval();

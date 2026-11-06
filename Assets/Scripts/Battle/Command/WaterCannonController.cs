@@ -28,7 +28,7 @@ namespace AD3.Battle.Command
         [SerializeField, Min(0)] private int damage = 10;
         private BattleResultController battleResult;
 
-        private static readonly GridCoordinate[] AimDirections =
+        private static readonly GridCoordinate[] SameCellFallbackDirections =
         {
             new GridCoordinate(1, 0), new GridCoordinate(1, 1),
             new GridCoordinate(0, 1), new GridCoordinate(-1, 1),
@@ -39,6 +39,7 @@ namespace AD3.Battle.Command
         private readonly List<GridCoordinate> attackPath = new List<GridCoordinate>();
         private BattleUnit enemyUnit;
         private PartyMember targetMember;
+        private int enemyContactDamage;
         private Action onCompleted;
         private bool isAttackActive;
         private bool isWarningActive;
@@ -63,7 +64,7 @@ namespace AD3.Battle.Command
         /// 水砲フェーズを開始し、弾間の待機中も含めて逃走操作を受け付ける。
         /// 予定行動は作成せず、テンポアップ残り行動数の消費も行わない。
         /// </summary>
-        public void Execute(PartyMember target, Action completed)
+        public void Execute(PartyMember target, int contactDamage, Action completed)
         {
             if (isAttackActive || target.BattleUnit.Health.IsKnockedOut
                 || (battleResult != null && (battleResult.IsBattleOver || battleResult.IsSelectingReplacement)))
@@ -72,9 +73,11 @@ namespace AD3.Battle.Command
             }
 
             targetMember = target;
+            enemyContactDamage = contactDamage;
             onCompleted = completed;
             // 既存のデネブ移動間隔とテンポアップ倍率を、そのまま回避操作にも適用する。
             targetMember.GridMovement.SetMoveIntervalMultiplier(targetMember.TempoUpMoveIntervalMultiplier);
+            targetMember.GridMovement.Moved += HandlePlayerMoved;
             targetMember.GridMovement.SetMovementInputEnabled(true);
             isAttackActive = true;
             attackEndTime = Time.time + attackDuration;
@@ -85,45 +88,84 @@ namespace AD3.Battle.Command
         // 前弾の方向は引き継がず、この時点の味方位置から次弾の固定経路を作る。
         private void BeginShot()
         {
-            var origin = enemyUnit.GridPosition;
-            var direction = GetAimDirection(origin, targetMember.BattleUnit.GridPosition);
-            CalculateWaterCannonPath(origin, direction);
+            CalculateWaterCannonPath(enemyUnit.GridPosition, targetMember.BattleUnit.GridPosition);
             enemyUnit.Grid.ShowAttackRange(attackPath, true);
             fireTime = Time.time + warningDuration;
             isWarningActive = true;
             Debug.Log("シーサーペントの水砲：赤色予告を開始しました。");
         }
 
-        private static GridCoordinate GetAimDirection(GridCoordinate origin, GridCoordinate target)
-        {
-            var columnDifference = target.Column - origin.Column;
-            var rowDifference = target.Row - origin.Row;
-            if (columnDifference == 0 && rowDifference == 0)
-            {
-                // 同一セルでは狙う方向がないため、開発者指定の仮仕様として8方向から選ぶ。
-                return AimDirections[UnityEngine.Random.Range(0, AimDirections.Length)];
-            }
-
-            var angle = Mathf.Atan2(rowDifference, columnDifference);
-            var index = Mathf.RoundToInt(angle / (Mathf.PI / 4f));
-            return AimDirections[(index + AimDirections.Length) % AimDirections.Length];
-        }
-
-        // 発射元セルを含めず、グリッド端までの固定セル列を予告表示と発動判定で共用する。
-        private void CalculateWaterCannonPath(GridCoordinate origin, GridCoordinate direction)
+        // セル中心を結ぶ方向へ、射程または盤端まで通過セルを列挙する。発射元セルは追加しない。
+        private void CalculateWaterCannonPath(GridCoordinate origin, GridCoordinate target)
         {
             attackPath.Clear();
-            var position = origin;
-            for (var step = 0; step < attackRange; step++)
+            var deltaColumn = target.Column - origin.Column;
+            var deltaRow = target.Row - origin.Row;
+            if (deltaColumn == 0 && deltaRow == 0)
             {
-                position = position.Offset(direction.Column, direction.Row);
-                if (!enemyUnit.Grid.Contains(position))
+                // 同一セルでは方向が定まらないため、従来のランダム方向を維持する。
+                var direction = SameCellFallbackDirections[UnityEngine.Random.Range(0, SameCellFallbackDirections.Length)];
+                deltaColumn = direction.Column;
+                deltaRow = direction.Row;
+            }
+
+            var stepColumn = Math.Sign(deltaColumn);
+            var stepRow = Math.Sign(deltaRow);
+            var columnDistance = Math.Abs(deltaColumn);
+            var rowDistance = Math.Abs(deltaRow);
+            var position = origin;
+            long nextColumnBoundary = 1;
+            long nextRowBoundary = 1;
+            while (true)
+            {
+                // 中心から境界までの距離を半セル単位で比較し、角の一致も整数で判定する。
+                var columnCrossing = nextColumnBoundary * rowDistance;
+                var rowCrossing = nextRowBoundary * columnDistance;
+                if (columnCrossing == rowCrossing)
                 {
-                    break;
+                    // 角に触れる両脇のセルも含め、斜めを1セル幅に絞らない。
+                    TryAddAttackCell(origin, position.Offset(stepColumn, 0));
+                    TryAddAttackCell(origin, position.Offset(0, stepRow));
                 }
 
-                attackPath.Add(position);
+                if (columnCrossing <= rowCrossing)
+                {
+                    position = position.Offset(stepColumn, 0);
+                    nextColumnBoundary += 2;
+                }
+                if (rowCrossing <= columnCrossing)
+                {
+                    position = position.Offset(0, stepRow);
+                    nextRowBoundary += 2;
+                }
+
+                if (!TryAddAttackCell(origin, position)) break;
             }
+        }
+
+        private bool TryAddAttackCell(GridCoordinate origin, GridCoordinate position)
+        {
+            // 従来同様、水平・垂直・斜めの1歩は同じ距離。列挙セル数では射程を制限しない。
+            var distance = Math.Max(Math.Abs(position.Column - origin.Column), Math.Abs(position.Row - origin.Row));
+            if (distance > attackRange || !enemyUnit.Grid.Contains(position)) return false;
+
+            attackPath.Add(position);
+            return true;
+        }
+
+        private void HandlePlayerMoved()
+        {
+            if (!isAttackActive || Time.time >= attackEndTime) return;
+
+            var playerUnit = targetMember.BattleUnit;
+            var moveOrigin = targetMember.GridMovement.LastMoveOrigin;
+            if (!playerUnit.GridPosition.Equals(enemyUnit.GridPosition) || moveOrigin.Equals(enemyUnit.GridPosition)) return;
+
+            DamageResolver.ApplyDamage(playerUnit, enemyContactDamage);
+            // 通常移動として通知し直さず、戻れなければその場に留める。
+            playerUnit.TryMoveTo(moveOrigin);
+            Debug.Log("Enemy HIT! 敵本体に接触しました。");
+            battleResult?.ResolveAfterDamage();
         }
 
         private void Update()
@@ -198,6 +240,7 @@ namespace AD3.Battle.Command
         {
             if (targetMember != null && targetMember.GridMovement != null)
             {
+                targetMember.GridMovement.Moved -= HandlePlayerMoved;
                 targetMember.GridMovement.SetMovementInputEnabled(false);
                 targetMember.GridMovement.SetMoveIntervalMultiplier(1f);
             }

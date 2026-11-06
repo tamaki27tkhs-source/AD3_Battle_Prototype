@@ -84,6 +84,9 @@ namespace AD3.Battle.Command
         /// </summary>
         public float EnemyMoveInterval => enemyMoveInterval;
 
+        /// <summary>Enemy ACTIONと水砲中の本体接触で共用する仮ダメージ。</summary>
+        internal int EnemyContactDamage => enemyContactDamage;
+
         /// <summary>
         /// ACTIONで共通利用する敵ユニットを設定する。
         /// </summary>

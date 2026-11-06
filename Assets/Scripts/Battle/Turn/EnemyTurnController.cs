@@ -26,10 +26,10 @@ namespace AD3.Battle.Turn
         private float actionStartTime;
 
         /// <summary>
-        /// 陣営進行、現在のグリッドメンバー、水砲の実行先を接続する。
+        /// 陣営進行、現在のグリッドメンバー、敵行動の実行先を接続する。
         /// </summary>
         public void Initialize(TurnController turns, PartyController party, WaterCannonController waterCannon,
-            CommandController commands = null)
+            CommandController commands)
         {
             turnController = turns;
             partyController = party;
@@ -65,7 +65,7 @@ namespace AD3.Battle.Turn
             if (currentAction == PrototypeAction.Action)
                 commandController.ExecuteEnemyAction(partyController.ActiveGridMember, HandleActionCompleted);
             else
-                waterCannonController.Execute(partyController.ActiveGridMember, HandleActionCompleted);
+                waterCannonController.Execute(partyController.ActiveGridMember, commandController.EnemyContactDamage, HandleActionCompleted);
         }
 
         /// <summary>KO・勝敗による中断では、次のPlanningを自動開始しない。</summary>

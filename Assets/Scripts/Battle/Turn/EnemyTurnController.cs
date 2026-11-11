@@ -65,8 +65,7 @@ namespace AD3.Battle.Turn
             if (currentAction == PrototypeAction.Action)
                 commandController.ExecuteEnemyAction(partyController.ActiveGridMember, HandleActionCompleted);
             else
-                waterCannonController.Execute(partyController.ActiveGridMember, commandController.EnemyContactDamage,
-                    commandController.DenebDashDamage, HandleActionCompleted);
+                waterCannonController.Execute(partyController.ActiveGridMember, commandController.ContactPower, HandleActionCompleted);
         }
 
         /// <summary>KO・勝敗による中断では、次のPlanningを自動開始しない。</summary>

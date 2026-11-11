@@ -6,14 +6,14 @@ using UnityEngine;
 namespace AD3.Battle.Command
 {
     /// <summary>
-    /// リアルタイム操作中の突進入力・経路・突進HITを共有する。本体接触の効果は各行動側に任せる。
+    /// リアルタイム操作中の突進入力・経路と、通過時の味方側接触を扱う。敵側接触の効果は各行動側に任せる。
     /// </summary>
     internal sealed class DenebDashController
     {
         private readonly List<GridCoordinate> dashPath = new List<GridCoordinate>();
         private PartyMember actor;
         private BattleUnit enemy;
-        private int dashDamage;
+        private DamagePower contactPower;
         private Action<GridCoordinate> applyBodyContact;
         private BattleResultController battleResult;
 
@@ -21,12 +21,12 @@ namespace AD3.Battle.Command
             && actor.DenebState != null && actor.DenebState.IsDashAvailable
             && !actor.BattleUnit.Health.IsKnockedOut && !enemy.Health.IsKnockedOut;
 
-        public void Begin(PartyMember member, BattleUnit enemyUnit, int damage,
+        public void Begin(PartyMember member, BattleUnit enemyUnit, DamagePower power,
             BattleResultController result, Action<GridCoordinate> bodyContact)
         {
             actor = member;
             enemy = enemyUnit;
-            dashDamage = damage;
+            contactPower = power;
             battleResult = result;
             applyBodyContact = bodyContact;
             UpdatePreview();
@@ -64,8 +64,8 @@ namespace AD3.Battle.Command
                 if (overlapsEnemy && !didHit)
                 {
                     didHit = true;
-                    DamageResolver.ApplyDamage(enemy, dashDamage);
-                    Debug.Log("突進HIT!");
+                    DamageResolver.ApplyDamage(player, enemy, contactPower);
+                    Debug.Log("突進経路上で接触HIT!");
                 }
 
                 // 通常接触側は効果だけを適用する。同じセルで双方の効果が揃ってから勝敗を確定する。

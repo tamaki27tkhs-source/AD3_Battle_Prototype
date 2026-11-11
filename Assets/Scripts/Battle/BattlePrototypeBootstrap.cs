@@ -26,6 +26,10 @@ namespace AD3.Battle
             var michael = CreateUnit("Michael", grid, new GridCoordinate(0, 0), new Color(0.22f, 0.72f, 1f, 1f), true);
             var raphael = CreateUnit("Raphael", grid, new GridCoordinate(0, 0), new Color(0.72f, 0.42f, 1f, 1f), true);
             var enemy = CreateUnit("Sea Serpent", grid, new GridCoordinate(4, 4), new Color(1f, 0.31f, 0.31f, 1f), false);
+            // キャラクター差の検証用。正式バランスではない。
+            michael.GetComponent<BattleUnit>().InitializePrototypeStats(maxHP: 120, baseAttack: 14, baseDefense: 13, baseMobility: 12);
+            raphael.GetComponent<BattleUnit>().InitializePrototypeStats(maxHP: 100, baseAttack: 9, baseDefense: 10, baseMobility: 15);
+            enemy.GetComponent<BattleUnit>().InitializePrototypeStats(maxHP: 150, baseAttack: 15, baseDefense: 10, baseMobility: 12);
             var denebState = michael.AddComponent<DenebAdvanceState>();
 
             var michaelMember = michael.AddComponent<PartyMember>();

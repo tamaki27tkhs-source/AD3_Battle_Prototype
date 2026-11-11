@@ -17,6 +17,7 @@ namespace AD3.Battle.Turn
         public void StopBattle()
         {
             isBattleStopped = true;
+            partyTurnController.ClearPartyGuards();
         }
 
         /// <summary>
@@ -76,6 +77,7 @@ namespace AD3.Battle.Turn
                 return;
             }
 
+            partyTurnController.ClearPartyGuards();
             BeginPlayerTurn();
         }
 

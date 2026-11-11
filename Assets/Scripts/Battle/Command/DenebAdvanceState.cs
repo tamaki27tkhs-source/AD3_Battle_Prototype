@@ -9,7 +9,7 @@ namespace AD3.Battle.Command
     public sealed class DenebAdvanceState : MonoBehaviour
     {
         [SerializeField, Min(0.01f)]
-        private float transformedMoveInterval = 0.24f;
+        private float transformedMoveIntervalMultiplier = 0.8f;
 
         [SerializeField, Min(1)]
         private int dashDistance = 3;
@@ -30,9 +30,9 @@ namespace AD3.Battle.Command
         public bool IsTransformed => isTransformed;
 
         /// <summary>
-        /// 変身中に使用するプレイヤー移動間隔を取得する。
+        /// 変身中に通常移動の基礎間隔へ掛ける倍率を取得する。
         /// </summary>
-        public float TransformedMoveInterval => transformedMoveInterval;
+        public float TransformedMoveIntervalMultiplier => transformedMoveIntervalMultiplier;
 
         /// <summary>
         /// 1回の突進で試行する最大セル数を取得する。

@@ -28,8 +28,9 @@ namespace AD3.Battle
             {
                 var member = party.Members[i];
                 var marker = member == party.ActiveGridMember ? "▶ " : "";
+                var guard = member.BattleUnit.IsGuarding ? " GUARD" : "";
                 GUI.Label(new Rect(22f, top + 24f + i * 22f, 240f, 22f),
-                    marker + GetHealthText(member.DisplayName, member.BattleUnit.Health));
+                    marker + GetHealthText(member.DisplayName, member.BattleUnit.Health) + guard);
             }
             GUI.Box(new Rect(Screen.width - 232f, top, 220f, 54f), "Enemy HP");
             GUI.Label(new Rect(Screen.width - 222f, top + 24f, 200f, 22f), GetHealthText("シーサーペント", enemy.Health));

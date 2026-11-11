@@ -20,9 +20,7 @@ namespace AD3.Battle.Command
         private int hitCount;
         private float nextEnemyMoveTime;
         private BattleResultController battleResult;
-        private int playerContactDamage;
-        private int enemyContactDamage;
-        private int dashDamage;
+        private DamagePower contactPower;
 
         /// <summary>
         /// ACTIONで共通利用する敵ユニットを設定する。
@@ -33,33 +31,31 @@ namespace AD3.Battle.Command
             enemyUnit = enemy;
         }
 
-        /// <summary>正式な計算式を持ち込まず、HIT種別ごとの検証値と適用後の判定先を設定する。</summary>
-        public void ConfigureDamage(BattleResultController result, int playerDamage, int enemyDamage, int denebDashDamage)
+        /// <summary>味方と敵で同じ接触威力・Attack参照率を使う。</summary>
+        public void ConfigureDamage(BattleResultController result, DamagePower power)
         {
             battleResult = result;
-            playerContactDamage = playerDamage;
-            enemyContactDamage = enemyDamage;
-            dashDamage = denebDashDamage;
+            contactPower = power;
         }
 
         /// <summary>
         /// 指定メンバーのACTIONを開始し、グリッド移動入力を受け付ける。
         /// </summary>
-        public void Execute(CommandData command, PartyMember actor, float enemyMoveInterval)
+        public void Execute(CommandData command, PartyMember actor)
         {
-            BeginAction(command, actor, enemyMoveInterval, false);
+            BeginAction(command, actor, false);
         }
 
         /// <summary>
         /// グリッド上の味方を交代させず、敵が追い、味方が逃げる検証用ACTIONを開始する。
         /// 入力・移動間隔・接触状態の初期化と終了処理はPlayer ACTIONと共用する。
         /// </summary>
-        public void ExecuteEnemy(CommandData command, PartyMember target, float enemyMoveInterval)
+        public void ExecuteEnemy(CommandData command, PartyMember target)
         {
-            BeginAction(command, target, enemyMoveInterval, true);
+            BeginAction(command, target, true);
         }
 
-        private void BeginAction(CommandData command, PartyMember actor, float enemyMoveInterval, bool enemyAction)
+        private void BeginAction(CommandData command, PartyMember actor, bool enemyAction)
         {
             playerUnit = actor.BattleUnit;
             playerGridMovement = actor.GridMovement;
@@ -74,12 +70,12 @@ namespace AD3.Battle.Command
             isEnemyAction = enemyAction;
             isTouchingEnemy = IsTouchingEnemy();
             hitCount = 0;
-            nextEnemyMoveTime = Time.time + enemyMoveInterval;
+            nextEnemyMoveTime = Time.time + enemyUnit.BaseMoveInterval;
             enemyActionMovement.ResetMovementCycle();
             playerGridMovement.SetInitialFacingTowards(enemyUnit.GridPosition);
             playerGridMovement.Moved += HandlePlayerMoved;
             playerGridMovement.SetMovementInputEnabled(true);
-            dash.Begin(actor, enemyUnit, dashDamage, battleResult, HandleDashStep);
+            dash.Begin(actor, enemyUnit, contactPower, battleResult, HandleDashStep);
             Debug.Log(isEnemyAction
                 ? $"Enemy ACTIONを開始しました。追跡対象：{actor.DisplayName}"
                 : $"{actor.DisplayName}のACTIONを開始しました。");
@@ -114,7 +110,7 @@ namespace AD3.Battle.Command
         /// ACTION中の敵移動タイマーを更新する。
         /// 敵の移動先選択とは分離し、プレイヤー入力に依存せず敵が移動するために使用する。
         /// </summary>
-        public void UpdateAction(float enemyMoveInterval)
+        public void UpdateAction()
         {
             if (!isActionActive)
             {
@@ -139,7 +135,7 @@ namespace AD3.Battle.Command
                     enemyActionMovement.MoveOnce();
                     isTouchingEnemy = IsTouchingEnemy();
                 }
-                nextEnemyMoveTime = Time.time + enemyMoveInterval;
+                nextEnemyMoveTime = Time.time + enemyUnit.BaseMoveInterval;
             }
         }
 
@@ -167,8 +163,9 @@ namespace AD3.Battle.Command
             {
                 hitCount++;
                 Debug.Log(isEnemyAction ? $"Enemy HIT! 回数: {hitCount}" : $"HIT! 回数: {hitCount}");
-                DamageResolver.ApplyDamage(isEnemyAction ? playerUnit : enemyUnit,
-                    isEnemyAction ? enemyContactDamage : playerContactDamage);
+                var attacker = isEnemyAction ? enemyUnit : playerUnit;
+                var target = isEnemyAction ? playerUnit : enemyUnit;
+                DamageResolver.ApplyDamage(attacker, target, contactPower);
                 return true;
             }
             return false;
@@ -176,7 +173,7 @@ namespace AD3.Battle.Command
 
         private void HandleDashStep(GridCoordinate origin)
         {
-            // 味方ACTIONでは通常攻撃を重ねないが、次の通常移動に備えて接触状態は更新する。
+            // 突進側で味方の接触ダメージは適用済み。敵ACTIONなら敵側の接触だけを追加する。
             if (isEnemyAction) ApplyContactDamage();
             else isTouchingEnemy = IsTouchingEnemy();
         }

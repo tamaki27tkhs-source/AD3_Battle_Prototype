@@ -10,13 +10,10 @@ namespace AD3.Battle
     [RequireComponent(typeof(BattleUnit))]
     public sealed class PlayerGridMovement : MonoBehaviour
     {
-        [SerializeField, Min(0.01f)]
-        private float moveInterval = 0.30f;
-
         private BattleUnit playerUnit;
         private bool isMovementInputEnabled;
         private float nextMoveTime;
-        private float moveIntervalOverride = -1f;
+        private float denebMoveIntervalMultiplier = 1f;
         private float moveIntervalMultiplier = 1f;
         private GridCoordinate facingDirection = new GridCoordinate(1, 0);
         private bool hasFacingDirection;
@@ -27,10 +24,9 @@ namespace AD3.Battle
         public bool IsMovementInputEnabled => isMovementInputEnabled;
 
         /// <summary>
-        /// 検証用にInspectorから調整できる、プレイヤーの1セル移動ごとの最短時間を取得する。
-        /// 将来は機動力に基づく値へ置き換えることを想定している。
+        /// 機動力と能力補正から、通常の1セル移動に使う間隔を取得する。
         /// </summary>
-        public float MoveInterval => moveInterval;
+        public float MoveInterval => playerUnit.BaseMoveInterval * denebMoveIntervalMultiplier * moveIntervalMultiplier;
 
         /// <summary>
         /// 現在のプレイヤーの向きを取得する。
@@ -66,20 +62,11 @@ namespace AD3.Battle
         }
 
         /// <summary>
-        /// ACTIONなどが一時的に使用する移動間隔を設定する。
-        /// 正式な機動力計算を導入するまでの検証用の差し替え口として使用する。
+        /// 変身中の補正を、機動力由来の間隔に掛ける倍率として保持する。
         /// </summary>
-        public void SetMoveIntervalOverride(float interval)
+        public void SetDenebMoveIntervalMultiplier(float multiplier)
         {
-            moveIntervalOverride = interval;
-        }
-
-        /// <summary>
-        /// 一時的な移動間隔を解除し、通常状態の移動間隔へ戻す。
-        /// </summary>
-        public void ClearMoveIntervalOverride()
-        {
-            moveIntervalOverride = -1f;
+            denebMoveIntervalMultiplier = Mathf.Max(0.01f, multiplier);
         }
 
         /// <summary>
@@ -160,15 +147,9 @@ namespace AD3.Battle
                 LastMoveOrigin = origin;
                 SetFacingDirection(new GridCoordinate(columnOffset, rowOffset));
                 hasFacingDirection = true;
-                nextMoveTime = Time.time + GetCurrentMoveInterval();
+                nextMoveTime = Time.time + MoveInterval;
                 Moved?.Invoke();
             }
-        }
-
-        private float GetCurrentMoveInterval()
-        {
-            var baseInterval = moveIntervalOverride > 0f ? moveIntervalOverride : moveInterval;
-            return baseInterval * moveIntervalMultiplier;
         }
 
         private void SetFacingDirection(GridCoordinate direction)

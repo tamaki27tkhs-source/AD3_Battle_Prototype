@@ -34,7 +34,7 @@ namespace AD3.Battle.Command
             }
 
             actor.DenebState.Transform();
-            actor.GridMovement.SetMoveIntervalOverride(actor.DenebState.TransformedMoveInterval);
+            actor.GridMovement.SetDenebMoveIntervalMultiplier(actor.DenebState.TransformedMoveIntervalMultiplier);
             Debug.Log("デネブへ変身しました。");
         }
 

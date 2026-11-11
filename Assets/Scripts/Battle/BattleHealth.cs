@@ -17,6 +17,12 @@ namespace AD3.Battle
         public int CurrentHP => Mathf.Clamp(currentHP, 0, MaxHP);
         public bool IsKnockedOut => CurrentHP == 0;
 
+        internal void Initialize(int startingMaxHP)
+        {
+            maxHP = Mathf.Max(1, startingMaxHP);
+            Reset();
+        }
+
         /// <summary>戦闘開始時にだけ満タンへ戻す。交代やターン変更では呼ばない。</summary>
         public void Reset()
         {

@@ -25,7 +25,7 @@ namespace AD3.Battle.Command
         [SerializeField, Min(1)]
         private int attackRange = 5;
 
-        [SerializeField, Min(0)] private int damage = 10;
+        [SerializeField, Min(0)] private int basePower = 30;
         private BattleResultController battleResult;
 
         private static readonly GridCoordinate[] SameCellFallbackDirections =
@@ -40,7 +40,7 @@ namespace AD3.Battle.Command
         private readonly DenebDashController dash = new DenebDashController();
         private BattleUnit enemyUnit;
         private PartyMember targetMember;
-        private int enemyContactDamage;
+        private DamagePower contactPower;
         private Action onCompleted;
         private bool isAttackActive;
         private bool isWarningActive;
@@ -65,7 +65,7 @@ namespace AD3.Battle.Command
         /// 水砲フェーズを開始し、弾間の待機中も含めて逃走操作を受け付ける。
         /// 予定行動は作成せず、テンポアップ残り行動数の消費も行わない。
         /// </summary>
-        public void Execute(PartyMember target, int contactDamage, int dashDamage, Action completed)
+        public void Execute(PartyMember target, DamagePower bodyContactPower, Action completed)
         {
             if (isAttackActive || target.BattleUnit.Health.IsKnockedOut
                 || (battleResult != null && (battleResult.IsBattleOver || battleResult.IsSelectingReplacement)))
@@ -74,7 +74,7 @@ namespace AD3.Battle.Command
             }
 
             targetMember = target;
-            enemyContactDamage = contactDamage;
+            contactPower = bodyContactPower;
             onCompleted = completed;
             // 既存のデネブ移動間隔とテンポアップ倍率を、そのまま回避操作にも適用する。
             targetMember.GridMovement.SetMoveIntervalMultiplier(targetMember.TempoUpMoveIntervalMultiplier);
@@ -83,7 +83,7 @@ namespace AD3.Battle.Command
             isAttackActive = true;
             attackEndTime = Time.time + attackDuration;
             nextShotTime = 0f;
-            dash.Begin(target, enemyUnit, dashDamage, battleResult, HandleDashStep);
+            dash.Begin(target, enemyUnit, contactPower, battleResult, HandleDashStep);
             BeginShot();
         }
 
@@ -173,7 +173,7 @@ namespace AD3.Battle.Command
             if (!playerUnit.GridPosition.Equals(enemyUnit.GridPosition) || moveOrigin.Equals(enemyUnit.GridPosition))
                 return false;
 
-            DamageResolver.ApplyDamage(playerUnit, enemyContactDamage);
+            DamageResolver.ApplyDamage(enemyUnit, playerUnit, contactPower);
             // 通常移動として通知し直さず、戻れなければその場に留める。
             playerUnit.TryMoveTo(moveOrigin);
             Debug.Log("Enemy HIT! 敵本体に接触しました。");
@@ -231,7 +231,8 @@ namespace AD3.Battle.Command
             Debug.Log(didHit ? "Enemy HIT! 水砲が命中しました。" : "水砲を回避しました。");
             if (didHit)
             {
-                DamageResolver.ApplyDamage(targetMember.BattleUnit, damage);
+                // 水砲の威力はADVANCE固有で、シーサーペントのAttackには依存しない。
+                DamageResolver.ApplyDamage(enemyUnit, targetMember.BattleUnit, new DamagePower(basePower, 0f));
                 // KO・勝敗による中断は、通常の水砲完了通知より先に扱う。
                 battleResult?.ResolveAfterDamage();
             }

@@ -110,6 +110,13 @@ namespace AD3.Battle.Turn
             commandController.BeginPlanning(partyController.Members[planningMemberIndex], partyController.Members);
         }
 
+        /// <summary>盤外メンバーも含め、敵ターン終了時に各自のGUARDを解除する。</summary>
+        internal void ClearPartyGuards()
+        {
+            foreach (var member in partyController.Members)
+                member.BattleUnit.SetGuarding(false);
+        }
+
         private void HandlePlannedActionSelected(PlannedAction plannedAction)
         {
             if (isStopped || CurrentState != PartyTurnState.Planning || plannedAction.Actor != PlanningMember

@@ -16,14 +16,9 @@ namespace AD3.Battle.Command
         private const float CommandPanelMargin = 12f;
         private const float CommandPanelPadding = 12f;
 
-        [SerializeField, Min(0.01f)]
-        private float enemyMoveInterval = 0.45f;
-
-        // 全員共通のACTION時間と、攻撃種別ごとの仮ダメージ。正式バランスではない。
+        // 共通のACTION時間と接触威力は検証用の仮値。
         [SerializeField, Min(0.01f)] private float actionDuration = 5f;
-        [SerializeField, Min(0)] private int playerContactDamage = 10;
-        [SerializeField, Min(0)] private int enemyContactDamage = 10;
-        [SerializeField, Min(0)] private int denebDashDamage = 15;
+        [SerializeField] private DamagePower contactPower = new DamagePower(15, 0.5f);
 
         private BattleResultController battleResult;
 
@@ -78,15 +73,8 @@ namespace AD3.Battle.Command
         /// </summary>
         public CommandData CurrentCommand => currentCommand;
 
-        /// <summary>
-        /// 検証用にInspectorから調整できる、敵の1セル移動ごとの最短時間を取得する。
-        /// 将来は機動力に基づく値へ置き換えることを想定している。
-        /// </summary>
-        public float EnemyMoveInterval => enemyMoveInterval;
-
-        /// <summary>Enemy ACTIONと水砲中の本体接触で共用する仮ダメージ。</summary>
-        internal int EnemyContactDamage => enemyContactDamage;
-        internal int DenebDashDamage => denebDashDamage;
+        /// <summary>通常接触と突進経路上の接触で共用する威力設定。</summary>
+        internal DamagePower ContactPower => contactPower;
 
         /// <summary>
         /// ACTIONで共通利用する敵ユニットを設定する。
@@ -146,7 +134,8 @@ namespace AD3.Battle.Command
                     ExecuteAdvance(plannedAction);
                     break;
                 case CommandType.Guard:
-                    guardController.Execute(currentCommand);
+                    guardController.Execute(currentCommand, plannedAction.Actor.BattleUnit);
+                    NotifyExecutionCompleted();
                     break;
                 case CommandType.Item:
                     itemController.Execute(currentCommand);
@@ -171,7 +160,7 @@ namespace AD3.Battle.Command
         // Enemy ACTIONでも同じ入力・速度設定を使うが、味方の予定行動完了には数えない。
         private void BeginAction(PartyMember actor, bool enemyAction = false)
         {
-            actionController.ConfigureDamage(battleResult, playerContactDamage, enemyContactDamage, denebDashDamage);
+            actionController.ConfigureDamage(battleResult, contactPower);
             ActionTimer.Start(actionDuration);
             isActionRunning = true;
             isEnemyActionRunning = enemyAction;
@@ -179,11 +168,11 @@ namespace AD3.Battle.Command
             actor.GridMovement.SetMoveIntervalMultiplier(actor.TempoUpMoveIntervalMultiplier);
             if (isEnemyActionRunning)
             {
-                actionController.ExecuteEnemy(currentCommand, actor, enemyMoveInterval);
+                actionController.ExecuteEnemy(currentCommand, actor);
             }
             else
             {
-                actionController.Execute(currentCommand, actor, enemyMoveInterval);
+                actionController.Execute(currentCommand, actor);
             }
         }
 
@@ -227,9 +216,6 @@ namespace AD3.Battle.Command
             {
                 switch (currentCommand.Type)
                 {
-                    case CommandType.Guard:
-                        guardController.Finish(currentCommand);
-                        break;
                     case CommandType.Item:
                         itemController.Finish(currentCommand);
                         break;
@@ -275,7 +261,7 @@ namespace AD3.Battle.Command
                 FinishCurrentCommand();
                 return;
             }
-            actionController.UpdateAction(enemyMoveInterval);
+            actionController.UpdateAction();
         }
 
         private bool IsBattleBlocked()
@@ -409,13 +395,13 @@ namespace AD3.Battle.Command
             }
 
             if (DrawPlanningButton(new Rect(CommandPanelContentLeft + 103f, 80f, 93f, 22f), "ACTION", "command-action",
-                    "ACTION\n実行時：グリッド上で移動し、敵との新規接触でHIT。\n計画確定後：次のメンバーの選択へ。"))
+                    "ACTION\nグリッド上をリアルタイムで移動する。敵に新しく接触すると接触ダメージを与える。"))
             {
                 SelectBasicCommand(CommandType.Action);
             }
 
             if (DrawPlanningButton(new Rect(CommandPanelContentLeft, 110f, 93f, 22f), "GUARD", "command-guard",
-                    "GUARD\n実行時：確認用の仮処理。\n正式なダメージ軽減は未実装です。"))
+                    "GUARD\n実行者本人の防御力が、次の敵ターン終了まで2倍になる。"))
             {
                 SelectBasicCommand(CommandType.Guard);
             }

@@ -2,6 +2,17 @@
 
 新しい変更を上、古い変更を下に記録する。
 
+## 2026/11/11
+
+### 第8段階（Phase 8）：基本ステータス・ダメージ計算・Mobility・GUARD 完了
+
+- HP / Attack / Defense / Mobilityの基礎ステータスを使用し、ミカエル・ラファエル・シーサーペントに検証用の仮値を設定
+- BasePowerとAttackScaling（0〜100%）、EffectiveDefenseによるダメージ式を導入し、通常接触はAttackを50%参照、水砲は0%とした
+- デネブ突進専用ダメージを廃止し、軌道上の接触を通常Contact Damageに統一
+- Mobilityを通常グリッド移動間隔に反映し、行動順は維持
+- GUARDを実装し、実行者のDefenseを次のEnemy Turn終了まで2倍にする処理と状態表示を追加
+- 開発者によるUnity実プレイ確認を完了し、Phase 8の検証結果をDocsへ反映
+
 ## 2026/11/06
 
 ### 第7段階（Phase 7A / 7B）：HP・KO・勝敗とリアルタイム戦闘 完了

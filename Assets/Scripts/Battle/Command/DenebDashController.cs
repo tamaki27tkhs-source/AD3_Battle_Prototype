@@ -64,7 +64,7 @@ namespace AD3.Battle.Command
                 if (overlapsEnemy && !didHit)
                 {
                     didHit = true;
-                    DamageResolver.ApplyDamage(player, enemy, contactPower);
+                    DamageResolver.ApplyContactDamage(player, enemy, contactPower);
                     Debug.Log("突進経路上で接触HIT!");
                 }
 

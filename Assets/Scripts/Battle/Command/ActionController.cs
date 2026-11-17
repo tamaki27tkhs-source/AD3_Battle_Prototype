@@ -165,7 +165,7 @@ namespace AD3.Battle.Command
                 Debug.Log(isEnemyAction ? $"Enemy HIT! 回数: {hitCount}" : $"HIT! 回数: {hitCount}");
                 var attacker = isEnemyAction ? enemyUnit : playerUnit;
                 var target = isEnemyAction ? playerUnit : enemyUnit;
-                DamageResolver.ApplyDamage(attacker, target, contactPower);
+                DamageResolver.ApplyContactDamage(attacker, target, contactPower);
                 return true;
             }
             return false;

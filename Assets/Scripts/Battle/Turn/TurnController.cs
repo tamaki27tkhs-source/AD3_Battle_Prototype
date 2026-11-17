@@ -52,10 +52,11 @@ namespace AD3.Battle.Turn
             BeginEnemyTurn();
         }
 
-        private void BeginPlayerTurn()
+        private void BeginPlayerTurn(bool followsEnemyTurn = false)
         {
             if (isBattleStopped) return;
             turnData.SetCurrentTurn(TurnSide.Player);
+            if (followsEnemyTurn) partyTurnController.ApplyTurnStartHealing();
             partyTurnController.BeginPlayerTurn();
             Debug.Log("プレイヤー陣営ターンを開始しました。");
         }
@@ -78,7 +79,7 @@ namespace AD3.Battle.Turn
             }
 
             partyTurnController.ClearPartyGuards();
-            BeginPlayerTurn();
+            BeginPlayerTurn(followsEnemyTurn: true);
         }
 
         // 陣営ターンの表示だけを担当し、敵の行動通知はEnemyTurnController側で表示する。

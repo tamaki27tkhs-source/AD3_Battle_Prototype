@@ -28,15 +28,37 @@ namespace AD3.Battle
     {
         public static int CalculateDamage(BattleUnit attacker, BattleUnit target, DamagePower power)
         {
+            return CalculateFinalDamage(attacker, target, power, 1f);
+        }
+
+        private static int CalculateFinalDamage(BattleUnit attacker, BattleUnit target, DamagePower power, float multiplier)
+        {
             var attackContribution = power.AttackScaling > 0f ? attacker.Attack * power.AttackScaling : 0f;
-            var damage = power.BasePower + attackContribution - target.EffectiveDefense;
-            // 攻撃力の寄与だけを先に丸めず、防御を差し引いた最終値を四捨五入する。
-            return Mathf.Max(1, Mathf.FloorToInt(damage + 0.5f));
+            var adjustedDamage = (power.BasePower + attackContribution - target.EffectiveDefense) * multiplier;
+            // 防御と固有補正を反映し終えてから、一度だけ切り捨てと最低1の保証を行う。
+            return Mathf.Max(1, Mathf.FloorToInt(adjustedDamage));
         }
 
         public static int ApplyDamage(BattleUnit attacker, BattleUnit target, DamagePower power)
         {
-            return target == null ? 0 : target.Health.TakeDamage(CalculateDamage(attacker, target, power));
+            return target == null ? 0 : ApplyFinalDamage(target, CalculateDamage(attacker, target, power));
+        }
+
+        /// <summary>接触専用の固有能力補正を、ダメージの整数化前に適用する。</summary>
+        internal static int ApplyContactDamage(BattleUnit attacker, BattleUnit target, DamagePower power)
+        {
+            if (target == null) return 0;
+
+            var damage = CalculateFinalDamage(attacker, target, power, attacker.ContactDamageMultiplier);
+            return ApplyFinalDamage(target, damage, "接触 / ");
+        }
+
+        private static int ApplyFinalDamage(BattleUnit target, int damage, string label = "")
+        {
+            var appliedDamage = target.Health.TakeDamage(damage);
+            // 残りHPで減少量が制限された場合も、確定したダメージと区別して確認できるようにする。
+            Debug.Log($"{label}Final Damage：{damage}（HP減少：{appliedDamage}）");
+            return appliedDamage;
         }
     }
 }

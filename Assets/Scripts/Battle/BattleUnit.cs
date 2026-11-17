@@ -20,6 +20,9 @@ namespace AD3.Battle
         public bool IsGuarding => isGuarding && !Health.IsKnockedOut;
         public int EffectiveDefense => IsGuarding ? Defense * 2 : Defense;
 
+        /// <summary>天使固有能力による接触専用の倍率。基礎AttackやADVANCEの威力には影響しない。</summary>
+        internal float ContactDamageMultiplier { get; set; } = 1f;
+
         /// <summary>通常グリッド移動の基礎間隔。能力補正はこのクランプの後で適用する。</summary>
         public float BaseMoveInterval => Mathf.Clamp(0.30f * (10f / Mobility), 0.18f, 0.45f);
 

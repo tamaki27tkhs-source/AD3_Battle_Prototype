@@ -36,5 +36,15 @@ namespace AD3.Battle
             currentHP = before - Mathf.Clamp(damage, 0, before);
             return before - currentHP;
         }
+
+        /// <summary>生存中のHPだけを回復し、実際に増えた量を返す。蘇生には使わない。</summary>
+        internal int Heal(int amount)
+        {
+            var before = CurrentHP;
+            if (before == 0) return 0;
+
+            currentHP = before + Mathf.Clamp(amount, 0, MaxHP - before);
+            return currentHP - before;
+        }
     }
 }

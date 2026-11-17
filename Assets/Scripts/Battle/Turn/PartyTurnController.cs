@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using AD3.Battle.Command;
 using AD3.Battle.Party;
 using UnityEngine;
@@ -27,6 +28,7 @@ namespace AD3.Battle.Turn
         private TurnController turnController;
         private PartyController partyController;
         private CommandController commandController;
+        private PartyMember raphael;
         private int planningMemberIndex;
         private int executingActionIndex;
         private bool isStopped;
@@ -65,11 +67,13 @@ namespace AD3.Battle.Turn
         /// <summary>
         /// 陣営ターン、パーティ、コマンド選択・実行を接続する。
         /// </summary>
-        public void Initialize(TurnController controller, PartyController party, CommandController commands)
+        public void Initialize(TurnController controller, PartyController party, CommandController commands,
+            PartyMember raphaelMember = null)
         {
             turnController = controller;
             partyController = party;
             commandController = commands;
+            raphael = raphaelMember;
             commandController.PlannedActionSelected += HandlePlannedActionSelected;
         }
 
@@ -115,6 +119,24 @@ namespace AD3.Battle.Turn
         {
             foreach (var member in partyController.Members)
                 member.BattleUnit.SetGuarding(false);
+        }
+
+        /// <summary>敵ターンから戻った直後にだけ、生存するラファエルの固有能力を判定する。</summary>
+        internal void ApplyTurnStartHealing()
+        {
+            var members = partyController.Members;
+            if (raphael == null || raphael.BattleUnit.Health.IsKnockedOut || !members.Contains(raphael)) return;
+
+            foreach (var member in members)
+            {
+                var health = member.BattleUnit.Health;
+                // 整数HPでは最大HPの半分を切り捨てて比較しても、50%以下の境界は変わらない。
+                if (health.IsKnockedOut || health.CurrentHP > health.MaxHP / 2) continue;
+
+                var healed = health.Heal(Mathf.FloorToInt(health.MaxHP * 0.1f + 0.5f));
+                if (healed > 0)
+                    Debug.Log($"ラファエル：{member.DisplayName}のHPを{healed}回復しました。");
+            }
         }
 
         private void HandlePlannedActionSelected(PlannedAction plannedAction)

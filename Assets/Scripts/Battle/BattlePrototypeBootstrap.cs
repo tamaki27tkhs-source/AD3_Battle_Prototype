@@ -52,6 +52,9 @@ namespace AD3.Battle
                 raphael.GetComponent<PlayerGridMovement>(),
                 null);
 
+            // 基礎ステータスやADVANCEとは別に、固有能力の持ち主を指定する。
+            michaelMember.BattleUnit.ContactDamageMultiplier = 1.5f;
+
             // 第5段階の検証用として、編成順はラファエル、ミカエル、初期グリッドメンバーはミカエルに設定する。
             var partyController = battleRoot.AddComponent<PartyController>();
             partyController.Initialize(new[] { raphaelMember, michaelMember }, michaelMember);
@@ -68,7 +71,7 @@ namespace AD3.Battle
             commandController.SetBattleResultController(resultController);
             waterCannonController.Initialize(enemy.GetComponent<BattleUnit>());
             waterCannonController.SetBattleResultController(resultController);
-            partyTurnController.Initialize(turnController, partyController, commandController);
+            partyTurnController.Initialize(turnController, partyController, commandController, raphaelMember);
             enemyTurnController.Initialize(turnController, partyController, waterCannonController, commandController);
             turnController.Initialize(partyTurnController, enemyTurnController);
             resultController.Initialize(partyController, enemy.GetComponent<BattleUnit>(), turnController,

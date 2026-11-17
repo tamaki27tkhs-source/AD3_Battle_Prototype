@@ -173,7 +173,7 @@ namespace AD3.Battle.Command
             if (!playerUnit.GridPosition.Equals(enemyUnit.GridPosition) || moveOrigin.Equals(enemyUnit.GridPosition))
                 return false;
 
-            DamageResolver.ApplyDamage(enemyUnit, playerUnit, contactPower);
+            DamageResolver.ApplyContactDamage(enemyUnit, playerUnit, contactPower);
             // 通常移動として通知し直さず、戻れなければその場に留める。
             playerUnit.TryMoveTo(moveOrigin);
             Debug.Log("Enemy HIT! 敵本体に接触しました。");
